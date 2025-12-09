@@ -1,5 +1,16 @@
 import { initializeApp } from "firebase/app";
-import * as firestore from "firebase/firestore";
+import { 
+  getFirestore, 
+  collection, 
+  query, 
+  orderBy, 
+  onSnapshot, 
+  setDoc, 
+  doc, 
+  updateDoc, 
+  deleteDoc,
+  Firestore 
+} from "firebase/firestore";
 import { Order, Product } from "../types";
 import { MOCK_PRODUCTS, MOCK_ORDERS } from "../constants";
 
@@ -24,11 +35,11 @@ const firebaseConfig = {
 };
 
 // Initialize Firebase only if config is present
-let db: any = null;
+let db: Firestore | null = null;
 if (firebaseConfig.apiKey) {
   try {
     const app = initializeApp(firebaseConfig);
-    db = firestore.getFirestore(app);
+    db = getFirestore(app);
   } catch (e) {
     console.error("Firebase Init Failed:", e);
   }
@@ -44,8 +55,8 @@ export const subscribeToOrders = (callback: (orders: Order[]) => void) => {
     return () => {};
   }
 
-  const q = firestore.query(firestore.collection(db, "orders"), firestore.orderBy("date", "desc"));
-  return firestore.onSnapshot(q, (snapshot) => {
+  const q = query(collection(db, "orders"), orderBy("date", "desc"));
+  return onSnapshot(q, (snapshot) => {
     const orders = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Order));
     callback(orders);
   });
@@ -58,8 +69,8 @@ export const subscribeToProducts = (callback: (products: Product[]) => void) => 
     return () => {};
   }
 
-  const q = firestore.query(firestore.collection(db, "products"));
-  return firestore.onSnapshot(q, (snapshot) => {
+  const q = query(collection(db, "products"));
+  return onSnapshot(q, (snapshot) => {
     const products = snapshot.docs.map(d => ({ ...d.data(), id: d.id } as Product));
     if (products.length === 0) {
         // Auto-seed if empty
@@ -80,7 +91,7 @@ export const addNewOrder = async (order: Order) => {
     return;
   }
   // Use setDoc to preserve the custom ID we generated (ORD-XXXX)
-  await firestore.setDoc(firestore.doc(db, "orders", order.id), order);
+  await setDoc(doc(db, "orders", order.id), order);
 };
 
 export const updateOrderStatus = async (orderId: string, updates: Partial<Order>) => {
@@ -90,7 +101,7 @@ export const updateOrderStatus = async (orderId: string, updates: Partial<Order>
     localStorage.setItem('sopiq_orders', JSON.stringify(updated));
     return;
   }
-  await firestore.updateDoc(firestore.doc(db, "orders", orderId), updates);
+  await updateDoc(doc(db, "orders", orderId), updates);
 };
 
 export const addProductToDb = async (product: Product) => {
@@ -100,7 +111,7 @@ export const addProductToDb = async (product: Product) => {
      localStorage.setItem('sopiq_products', JSON.stringify(products));
      return;
   }
-  await firestore.setDoc(firestore.doc(db, "products", product.id), product);
+  await setDoc(doc(db, "products", product.id), product);
 };
 
 export const updateProductInDb = async (product: Product) => {
@@ -110,7 +121,7 @@ export const updateProductInDb = async (product: Product) => {
     localStorage.setItem('sopiq_products', JSON.stringify(updated));
     return;
   }
-  await firestore.updateDoc(firestore.doc(db, "products", product.id), product);
+  await updateDoc(doc(db, "products", product.id), product);
 };
 
 export const deleteProductFromDb = async (productId: string) => {
@@ -120,13 +131,13 @@ export const deleteProductFromDb = async (productId: string) => {
         localStorage.setItem('sopiq_products', JSON.stringify(updated));
         return;
     }
-    await firestore.deleteDoc(firestore.doc(db, "products", productId));
+    await deleteDoc(doc(db, "products", productId));
 };
 
 export const initializeMockData = async () => {
   if (!db) return;
   // Seed Products
   for (const p of MOCK_PRODUCTS) {
-    await firestore.setDoc(firestore.doc(db, "products", p.id), p);
+    await setDoc(doc(db, "products", p.id), p);
   }
 };
