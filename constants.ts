@@ -1,5 +1,16 @@
 import { Order, OrderStatus, Product } from './types';
 
+export const PRODUCT_CATEGORIES = [
+  "T-Shirts",
+  "Hoodies",
+  "Men's Clothing",
+  "Women's Clothing",
+  "Kids",
+  "Accessories",
+  "Mugs",
+  "Hats"
+];
+
 // Helper to get dates relative to today (Local Time YYYY-MM-DD)
 // This is critical for chart alignment in the Dashboard
 const getDaysAgo = (days: number) => {
@@ -83,7 +94,7 @@ export const MOCK_PRODUCTS: Product[] = [
       'XXL': 'TS-OS-XXL-005'
     },
     images: ['https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?auto=format&fit=crop&q=80&w=800'],
-    category: 'T-Shirts'
+    category: 'Men\'s Clothing'
   },
   {
     id: 'p6',

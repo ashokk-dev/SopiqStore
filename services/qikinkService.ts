@@ -7,7 +7,6 @@ import { Order } from "../types";
  */
 
 const PROXY_URL = "https://corsproxy.io/?";
-const RETRY_DELAY_MS = 2000;
 
 export const syncOrderToQikink = async (order: Order): Promise<string> => {
   const clientId = localStorage.getItem('qikink_client_id');
@@ -40,44 +39,53 @@ export const syncOrderToQikink = async (order: Order): Promise<string> => {
     }))
   };
 
-  // Helper function to perform the sync logic
-  const attemptSync = async (attemptNumber: number): Promise<string> => {
-    console.log(`🚀 Syncing order with Qikink (Attempt ${attemptNumber})...`);
+  console.log(`🚀 Starting Sync for Order ${order.id}`);
 
-    try {
-      // Attempt 1: Try using the Netlify Backend (Production)
-      try {
-        const response = await fetch('/.netlify/functions/qikink', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            clientId,
-            clientSecret,
-            orderData: payload
-          })
-        });
+  // DETECT ENVIRONMENT
+  const isLiveEnvironment = window.location.hostname.includes('netlify.app');
 
-        // If backend exists (200-499), parse it. 
-        if (response.status !== 404 && response.status !== 500) {
-           const data = await response.json();
-           if (!response.ok) {
-             const errorMessage = data.error || data.message || "Backend Sync Failed";
-             throw new Error(errorMessage);
-           }
-           return data.order_id || `QK-NETLIFY-${Date.now()}`;
-        }
-      } catch (e: any) {
-        // If it's a specific logic error, don't fallback. Only fallback on connection/404 errors.
-        if (e.message && !e.message.includes('token') && !e.message.includes('fetch') && !e.message.includes('JSON')) {
-           throw e; 
-        }
-        console.warn(`Backend unreachable (Attempt ${attemptNumber}), falling back to proxy...`, e);
+  try {
+    // --- STRATEGY 1: PRODUCTION BACKEND (NETLIFY) ---
+    // If we are on the live site, we MUST use the backend function.
+    if (isLiveEnvironment) {
+      console.log("🌍 Environment: Live (Netlify). Calling Backend Function...");
+      
+      const response = await fetch('/.netlify/functions/qikink', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientId,
+          clientSecret,
+          orderData: payload
+        })
+      });
+
+      // Handle Deployment Errors (404 = Function not found)
+      if (response.status === 404) {
+        throw new Error("Deployment Error: Backend function not found. Please ensure 'netlify.toml' is present in your repository and 'functions' directory is set to 'api'.");
       }
 
-      // Attempt 2: Fallback to CORS Proxy (Localhost / Direct)
-      console.log(`⚠️ Using Proxy Fallback (Attempt ${attemptNumber})...`);
+      // Handle Server Errors (500 = Script crash)
+      if (response.status === 500) {
+        const errorText = await response.text();
+        throw new Error(`Server Error (500): ${errorText}`);
+      }
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || data.message || "Qikink API rejected the order.");
+      }
+
+      return data.order_id || `QK-LIVE-${Date.now()}`;
+    } 
+    
+    // --- STRATEGY 2: LOCAL DEV FALLBACK (PROXY) ---
+    // Only use this if we are NOT on the live site
+    else {
+      console.log("💻 Environment: Localhost. Using Proxy Fallback...");
       
-      // 1. Get Access Token via Proxy
+      // 1. Authenticate via Proxy
       const authUrl = `${PROXY_URL}${encodeURIComponent("https://api.qikink.com/oauth/token")}`;
       const authResponse = await fetch(authUrl, {
         method: "POST",
@@ -91,7 +99,7 @@ export const syncOrderToQikink = async (order: Order): Promise<string> => {
       });
 
       if (!authResponse.ok) {
-        throw new Error(`Auth Failed: ${authResponse.statusText}`);
+        throw new Error(`Auth Failed (Proxy): ${authResponse.statusText}`);
       }
 
       const authData = await authResponse.json();
@@ -111,31 +119,14 @@ export const syncOrderToQikink = async (order: Order): Promise<string> => {
       const orderData = await orderResponse.json();
 
       if (!orderResponse.ok) {
-         const msg = orderData.message || (orderData.errors ? JSON.stringify(orderData.errors) : "Failed to create order");
-         throw new Error(msg);
+         throw new Error(orderData.message || "Failed to create order via Proxy");
       }
 
       return orderData.order_id || `QK-PROXY-${Date.now()}`;
-
-    } catch (error: any) {
-      throw new Error(error.message || "Network Error: Could not connect to Qikink.");
     }
-  };
 
-  // --- Main Execution with Retry Logic ---
-  try {
-    return await attemptSync(1);
-  } catch (firstError: any) {
-    console.warn(`⚠️ Sync Attempt 1 Failed: ${firstError.message}. Retrying in ${RETRY_DELAY_MS/1000}s...`);
-    
-    // Wait for the delay
-    await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
-
-    try {
-      return await attemptSync(2);
-    } catch (secondError: any) {
-      console.error(`❌ Sync Failed after 2 attempts.`);
-      throw secondError;
-    }
+  } catch (error: any) {
+    console.error("❌ Sync Error Detail:", error);
+    throw new Error(error.message || "Network Error: Could not connect to Qikink.");
   }
 };

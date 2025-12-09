@@ -6,6 +6,7 @@ import {
 import { Product, CartItem, Customer, Order } from '../types';
 import { initiatePayment } from '../services/paymentService';
 import SopiqLogo from './SopiqLogo';
+import { PRODUCT_CATEGORIES } from '../constants';
 
 interface StoreFrontProps {
   products: Product[];
@@ -32,7 +33,7 @@ const AMZ = {
   stockGreen: 'text-[#007600]'
 };
 
-const CATEGORIES = ['All', 'T-Shirts', 'Hoodies', 'Mugs', 'Accessories', 'Hats'];
+const CATEGORIES = ['All', ...PRODUCT_CATEGORIES];
 
 const HERO_IMAGES = [
   'https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&q=80&w=1920', // Clothing Store

@@ -16,9 +16,10 @@ export const handler = async (event, context) => {
   try {
     const { password } = JSON.parse(event.body);
     
-    // Check against Environment Variable in Netlify
-    // Fallback to 'admin123' only if env var is not set (for initial setup)
-    const validPassword = process.env.ADMIN_PASSWORD || 'admin123';
+    // --- SECURITY CONFIGURATION ---
+    // Reads from Netlify Environment Variables for security.
+    // Fallback 'admin123' is only for local testing if env var is missing.
+    const validPassword = process.env.ADMIN_PASSWORD || 'admin123'; 
 
     if (password === validPassword) {
       return {

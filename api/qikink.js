@@ -27,9 +27,11 @@ export const handler = async (event, context) => {
       return {
         statusCode: 400,
         headers,
-        body: JSON.stringify({ error: 'Missing Qikink Credentials in Request' })
+        body: JSON.stringify({ error: 'Missing Qikink Credentials in Request Body' })
       };
     }
+
+    console.log("Backend: Authenticating with Qikink...");
 
     // 1. Authenticate
     const authRes = await fetch("https://api.qikink.com/oauth/token", {
@@ -45,15 +47,18 @@ export const handler = async (event, context) => {
 
     if (!authRes.ok) {
       const errText = await authRes.text();
+      console.error("Backend: Auth Failed", errText);
       return {
         statusCode: 401,
         headers,
-        body: JSON.stringify({ error: `Authentication Failed: ${errText}` })
+        body: JSON.stringify({ error: `Qikink Auth Failed: ${errText}` })
       };
     }
 
     const authData = await authRes.json();
     const token = authData.access_token;
+
+    console.log("Backend: Auth Success. Placing Order...");
 
     // 2. Create Order
     const orderRes = await fetch("https://api.qikink.com/v1/orders", {
@@ -68,6 +73,7 @@ export const handler = async (event, context) => {
     const result = await orderRes.json();
 
     if (!orderRes.ok) {
+      console.error("Backend: Order Failed", result);
       return {
         statusCode: orderRes.status,
         headers,
@@ -82,11 +88,11 @@ export const handler = async (event, context) => {
     };
 
   } catch (error) {
-    console.error("Netlify Function Error:", error);
+    console.error("Netlify Function Crash:", error);
     return {
       statusCode: 500,
       headers,
-      body: JSON.stringify({ error: error.message || 'Internal Server Error' })
+      body: JSON.stringify({ error: `Internal Function Error: ${error.message}` })
     };
   }
 };

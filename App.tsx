@@ -1,15 +1,23 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Package, ShoppingCart, TrendingUp, Truck, Plus, RefreshCw, Sparkles, CheckCircle, AlertCircle, ExternalLink, CreditCard, Edit2, Trash2, X, Save, Upload, RotateCcw } from 'lucide-react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { Package, ShoppingCart, TrendingUp, Plus, Edit2, Trash2, Eye, X, User, MapPin, Phone, Mail, Calendar, CreditCard, Truck } from 'lucide-react';
+import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import DashboardLayout from './components/DashboardLayout';
 import StatsCard from './components/StatsCard';
 import StoreFront from './components/StoreFront';
 import AdminLogin from './components/AdminLogin';
-import { MOCK_ORDERS, MOCK_PRODUCTS } from './constants';
 import { Order, OrderStatus, Product, AIContentResult, CartItem, Customer } from './types';
-import { generateProductContent } from './services/geminiService';
 import { syncOrderToQikink } from './services/qikinkService';
+import { 
+  subscribeToOrders, 
+  subscribeToProducts, 
+  addNewOrder, 
+  updateOrderStatus, 
+  addProductToDb, 
+  updateProductInDb, 
+  deleteProductFromDb 
+} from './services/firebase';
+import { PRODUCT_CATEGORIES } from './constants';
 
 const App = () => {
   const [viewMode, setViewMode] = useState<'store' | 'admin'>('store');
@@ -17,23 +25,11 @@ const App = () => {
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   
-  // -- PERSISTED DATA --
-  const [orders, setOrders] = useState<Order[]>(() => {
-    try { 
-      const saved = localStorage.getItem('sopiq_orders'); 
-      const parsed = saved ? JSON.parse(saved) : null;
-      return Array.isArray(parsed) ? parsed : MOCK_ORDERS; 
-    } catch { return MOCK_ORDERS; }
-  });
+  // -- REAL-TIME DATA --
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
   
-  const [products, setProducts] = useState<Product[]>(() => {
-    try { 
-      const saved = localStorage.getItem('sopiq_products'); 
-      const parsed = saved ? JSON.parse(saved) : null;
-      return Array.isArray(parsed) ? parsed : MOCK_PRODUCTS; 
-    } catch { return MOCK_PRODUCTS; }
-  });
-  
+  // Cart remains Local (Client-Side)
   const [cart, setCart] = useState<CartItem[]>(() => {
     try { 
       const saved = localStorage.getItem('sopiq_cart'); 
@@ -42,17 +38,24 @@ const App = () => {
     } catch { return []; }
   });
 
-  useEffect(() => { localStorage.setItem('sopiq_orders', JSON.stringify(orders)); }, [orders]);
-  useEffect(() => { localStorage.setItem('sopiq_products', JSON.stringify(products)); }, [products]);
+  // Subscribe to Firestore on mount
+  useEffect(() => {
+    const unsubOrders = subscribeToOrders(setOrders);
+    const unsubProducts = subscribeToProducts(setProducts);
+    return () => {
+      unsubOrders();
+      unsubProducts();
+    };
+  }, []);
+
   useEffect(() => { localStorage.setItem('sopiq_cart', JSON.stringify(cart)); }, [cart]);
 
   const [isProductFormOpen, setIsProductFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [productImages, setProductImages] = useState<string[]>([]);
-  const [aiPrompt, setAiPrompt] = useState('');
-  const [isAiGenerating, setIsAiGenerating] = useState(false);
-  const [aiResult, setAiResult] = useState<AIContentResult | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  
   const [settingsKeys, setSettingsKeys] = useState({
     razorpayId: localStorage.getItem('razorpay_key_id') || '',
     qikinkId: localStorage.getItem('qikink_client_id') || '',
@@ -78,15 +81,20 @@ const App = () => {
     const newOrderId = `ORD-${Math.floor(1000 + Math.random() * 9000)}`;
     const newOrder: Order = {
       id: newOrderId,
-      customer, items: cart, totalAmount: cart.reduce((acc, item) => acc + (item.price * item.quantity), 0),
+      customer, 
+      items: cart, 
+      totalAmount: cart.reduce((acc, item) => acc + (item.price * item.quantity), 0),
       status: OrderStatus.PENDING,
       date: new Date().toLocaleDateString('en-CA'), // Local Date YYYY-MM-DD
-      paymentMethod, paymentStatus: paymentMethod === 'PREPAID' ? 'PAID' : 'PENDING'
+      paymentMethod, 
+      paymentStatus: paymentMethod === 'PREPAID' ? 'PAID' : 'PENDING'
     };
-    setOrders(prev => [newOrder, ...prev]);
+
+    // Send to Firestore (Real-Time DB)
+    addNewOrder(newOrder);
     setCart([]);
 
-    // Save to User's "My Orders" history in browser
+    // Save to User's "My Orders" history in browser (for customer view)
     try {
       const myOrders = JSON.parse(localStorage.getItem('sopiq_my_orders_list') || '[]');
       myOrders.unshift(newOrderId);
@@ -123,8 +131,12 @@ const App = () => {
       price: Number(formData.get('price')),
       variants, images: finalImages, category: formData.get('category') as string,
     };
-    if (editingProduct) setProducts(products.map(p => p.id === productData.id ? productData : p));
-    else setProducts([...products, productData]);
+
+    if (editingProduct) {
+        updateProductInDb(productData);
+    } else {
+        addProductToDb(productData);
+    }
     setIsProductFormOpen(false); setEditingProduct(null); setProductImages([]);
   };
 
@@ -134,8 +146,16 @@ const App = () => {
     if (!order) return;
     try {
       const qikinkId = await syncOrderToQikink(order);
-      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: OrderStatus.SYNCED_TO_QIKINK, qikinkOrderId: qikinkId } : o));
+      // Update in Firestore
+      updateOrderStatus(orderId, { 
+          status: OrderStatus.SYNCED_TO_QIKINK, 
+          qikinkOrderId: qikinkId 
+      });
       alert("Success! Order sent to Qikink. ID: " + qikinkId);
+      // Close modal if open
+      if (selectedOrder?.id === orderId) {
+          setSelectedOrder(prev => prev ? { ...prev, status: OrderStatus.SYNCED_TO_QIKINK, qikinkOrderId: qikinkId } : null);
+      }
     } catch (error: any) { alert("Sync Failed: " + error.message); } finally { setSyncingId(null); }
   };
 
@@ -145,7 +165,7 @@ const App = () => {
       files.forEach(file => {
         const reader = new FileReader();
         reader.onloadend = () => { if (typeof reader.result === 'string') setProductImages(prev => [...prev, reader.result as string]); };
-        reader.readAsDataURL(file);
+        reader.readAsDataURL(file as Blob);
       });
     }
   };
@@ -162,56 +182,217 @@ const App = () => {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold">Dashboard</h1>
-        <div className="grid grid-cols-4 gap-6">
+        {/* Mobile Responsive Grid: 2 cols on mobile, 4 on desktop */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6">
           <StatsCard title="Total Revenue" value={`₹${totalRevenue}`} icon={<TrendingUp size={24}/>} trendUp={true} />
           <StatsCard title="Pending" value={orders.filter(o => o.status === OrderStatus.PENDING).length} icon={<ShoppingCart size={24}/>} />
           <StatsCard title="Products" value={products.length} icon={<Package size={24}/>} />
         </div>
-        <div className="bg-white p-6 rounded-xl h-80"><h3 className="font-bold mb-4">Sales (Last 7 Days)</h3><ResponsiveContainer><BarChart data={chartData}><XAxis dataKey="name"/><Tooltip/><Bar dataKey="sales" fill="#0f3d3e" /></BarChart></ResponsiveContainer></div>
+        <div className="bg-white p-6 rounded-xl h-80 shadow-sm border border-gray-100">
+           <h3 className="font-bold mb-4">Sales (Last 7 Days)</h3>
+           <ResponsiveContainer width="100%" height="100%"><BarChart data={chartData}><XAxis dataKey="name"/><Tooltip/><Bar dataKey="sales" fill="#0f3d3e" /></BarChart></ResponsiveContainer>
+        </div>
       </div>
     );
   };
 
   const renderOrders = () => (
-    <div className="bg-white rounded-xl shadow border border-gray-200">
-      <table className="min-w-full divide-y divide-gray-200">
-        <thead className="bg-gray-50"><tr><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">ID</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Action</th></tr></thead>
-        <tbody>{orders.map(o => (
-          <tr key={o.id}>
-            <td className="px-6 py-4">{o.id}</td>
-            <td className="px-6 py-4"><span className="px-2 py-1 rounded-full text-xs font-bold bg-gray-100">{o.status}</span></td>
-            <td className="px-6 py-4">{o.status === 'PENDING' && <button onClick={() => handleSync(o.id)} disabled={syncingId === o.id} className="text-blue-600 font-bold">{syncingId === o.id ? 'Syncing...' : 'Sync Qikink'}</button>}</td>
-          </tr>
-        ))}</tbody>
-      </table>
+    <div className="space-y-4">
+      <h2 className="text-2xl font-bold">Orders</h2>
+      <div className="bg-white rounded-xl shadow border border-gray-200 overflow-hidden">
+        {/* Mobile Responsive Table (Horizontal Scroll) */}
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Order ID</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Customer</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Total</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200">
+                {orders.map(o => (
+                  <tr key={o.id} className="hover:bg-gray-50 transition-colors">
+                      <td className="px-6 py-4 whitespace-nowrap font-mono text-sm">{o.id}</td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{o.date}</td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">{o.customer.name}</td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span className={`px-2 py-1 rounded-full text-xs font-bold ${o.status === OrderStatus.SHIPPED ? 'bg-green-100 text-green-700' : o.status === OrderStatus.SYNCED_TO_QIKINK ? 'bg-blue-100 text-blue-700' : 'bg-yellow-100 text-yellow-700'}`}>
+                          {o.status.replace(/_/g, ' ')}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap font-bold">₹{o.totalAmount}</td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <button onClick={() => setSelectedOrder(o)} className="text-[#0f3d3e] hover:bg-[#0f3d3e]/10 p-2 rounded-full transition-colors flex items-center gap-1 text-sm font-bold">
+                          <Eye size={18} /> View
+                        </button>
+                      </td>
+                  </tr>
+                ))}
+              </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 
+  const renderOrderDetailsModal = () => {
+    if (!selectedOrder) return null;
+    const o = selectedOrder;
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setSelectedOrder(null)} />
+        <div className="relative bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col animate-in zoom-in-95">
+          {/* Header */}
+          <div className="bg-[#0f3d3e] text-white p-6 flex justify-between items-start">
+             <div>
+               <h3 className="text-xl font-bold flex items-center gap-2">Order #{o.id}</h3>
+               <div className="flex gap-2 mt-2">
+                 <span className="bg-white/20 px-2 py-0.5 rounded text-xs font-bold">{o.date}</span>
+                 <span className={`px-2 py-0.5 rounded text-xs font-bold ${o.paymentMethod === 'PREPAID' ? 'bg-green-500 text-white' : 'bg-orange-500 text-white'}`}>{o.paymentMethod}</span>
+               </div>
+             </div>
+             <button onClick={() => setSelectedOrder(null)} className="text-white/70 hover:text-white"><X size={24} /></button>
+          </div>
+          
+          {/* Content */}
+          <div className="p-6 overflow-y-auto space-y-6">
+            {/* Customer Info */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+               <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
+                  <h4 className="text-sm font-bold text-gray-500 uppercase mb-3 flex items-center gap-2"><User size={16}/> Customer</h4>
+                  <p className="font-bold text-lg">{o.customer.name}</p>
+                  <div className="flex items-center gap-2 text-sm text-gray-600 mt-1"><Phone size={14}/> {o.customer.phone}</div>
+                  <div className="flex items-center gap-2 text-sm text-gray-600 mt-1"><Mail size={14}/> {o.customer.email}</div>
+               </div>
+               <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
+                  <h4 className="text-sm font-bold text-gray-500 uppercase mb-3 flex items-center gap-2"><MapPin size={16}/> Shipping Address</h4>
+                  <p className="text-sm leading-relaxed">
+                    {o.customer.address_line1}<br/>
+                    {o.customer.city}, {o.customer.state} - {o.customer.pincode}
+                  </p>
+               </div>
+            </div>
+
+            {/* Items */}
+            <div>
+              <h4 className="text-sm font-bold text-gray-500 uppercase mb-3 flex items-center gap-2"><Package size={16}/> Items Ordered</h4>
+              <div className="border rounded-xl overflow-hidden">
+                <table className="min-w-full divide-y divide-gray-200">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Product</th>
+                      <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">SKU</th>
+                      <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Qty</th>
+                      <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase">Price</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200">
+                    {o.items.map((item, idx) => (
+                      <tr key={idx}>
+                        <td className="px-4 py-3 flex items-center gap-3">
+                           <img src={item.imageUrl} className="w-10 h-10 rounded object-cover border" />
+                           <div>
+                             <div className="font-medium text-sm">{item.productName}</div>
+                             <div className="text-xs text-gray-500">Size: {item.size}</div>
+                           </div>
+                        </td>
+                        <td className="px-4 py-3 text-xs font-mono text-gray-600">{item.sku}</td>
+                        <td className="px-4 py-3 text-sm">{item.quantity}</td>
+                        <td className="px-4 py-3 text-sm font-bold text-right">₹{item.price * item.quantity}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex justify-end mt-4">
+                 <div className="text-xl font-bold">Total: ₹{o.totalAmount}</div>
+              </div>
+            </div>
+
+            {/* Sync Status */}
+            {o.qikinkOrderId && (
+               <div className="bg-green-50 border border-green-200 p-4 rounded-xl flex items-center gap-3 text-green-800">
+                  <Truck size={20} />
+                  <div>
+                    <span className="font-bold">Synced with Qikink</span>
+                    <p className="text-xs">Qikink ID: {o.qikinkOrderId}</p>
+                  </div>
+               </div>
+            )}
+          </div>
+
+          {/* Footer Actions */}
+          <div className="p-4 border-t bg-gray-50 flex justify-end gap-3">
+             <button onClick={() => setSelectedOrder(null)} className="px-4 py-2 text-gray-600 font-medium hover:bg-gray-200 rounded-lg">Close</button>
+             {o.status === OrderStatus.PENDING && (
+                <button 
+                  onClick={() => handleSync(o.id)} 
+                  disabled={syncingId === o.id}
+                  className="bg-[#0f3d3e] text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 hover:bg-[#0a2b2c] disabled:opacity-50"
+                >
+                  {syncingId === o.id ? 'Syncing...' : <><Truck size={18}/> Sync to Qikink</>}
+                </button>
+             )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const renderProducts = () => (
     <div className="space-y-4">
-      <div className="flex justify-end"><button onClick={() => { setEditingProduct(null); setProductImages([]); setIsProductFormOpen(true); }} className="bg-[#0f3d3e] text-white px-4 py-2 rounded-lg flex items-center gap-2"><Plus size={18}/> Add Product</button></div>
-      <div className="grid grid-cols-3 gap-6">{products.map(p => (
-        <div key={p.id} className="bg-white p-4 rounded-xl border shadow-sm">
-          <img src={p.images[0]} className="w-full h-40 object-cover rounded mb-2" />
-          <h3 className="font-bold">{p.title}</h3>
-          <p className="text-gray-500 text-sm mb-2">{Object.keys(p.variants || {}).length} Variants</p>
-          <div className="flex justify-between"><button onClick={() => { setEditingProduct(p); setProductImages(p.images); setIsProductFormOpen(true); }} className="text-blue-600"><Edit2 size={16}/></button><button onClick={() => setProducts(products.filter(pr => pr.id !== p.id))} className="text-red-600"><Trash2 size={16}/></button></div>
-        </div>
-      ))}</div>
+      <div className="flex justify-end"><button onClick={() => { setEditingProduct(null); setProductImages([]); setIsProductFormOpen(true); }} className="bg-[#0f3d3e] text-white px-4 py-2 rounded-lg flex items-center gap-2 shadow-sm active:scale-95 transition-transform"><Plus size={18}/> Add Product</button></div>
+      {/* Mobile Responsive Grid: 1 col on mobile, 3 on desktop */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {products.map(p => (
+            <div key={p.id} className="bg-white p-4 rounded-xl border shadow-sm flex flex-col">
+            <img src={p.images[0]} className="w-full h-48 object-cover rounded mb-3" />
+            <h3 className="font-bold text-lg">{p.title}</h3>
+            <div className="flex justify-between items-center mt-auto pt-4">
+                <span className="font-bold text-[#0f3d3e]">₹{p.price}</span>
+                <div className="flex gap-3">
+                   <button onClick={() => { setEditingProduct(p); setProductImages(p.images); setIsProductFormOpen(true); }} className="text-blue-600 hover:bg-blue-50 p-1 rounded"><Edit2 size={18}/></button>
+                   <button onClick={() => deleteProductFromDb(p.id)} className="text-red-600 hover:bg-red-50 p-1 rounded"><Trash2 size={18}/></button>
+                </div>
+            </div>
+            </div>
+        ))}
+      </div>
     </div>
   );
 
   const renderSettings = () => (
-    <div className="max-w-xl bg-white p-6 rounded-xl border shadow-sm space-y-4">
+    <div className="max-w-xl mx-auto bg-white p-6 rounded-xl border shadow-sm space-y-4">
       <h2 className="text-xl font-bold">API Configuration</h2>
-      <div className="space-y-2">
-        <label className="text-sm font-bold">Razorpay Key ID</label><input type="password" value={settingsKeys.razorpayId} onChange={e => setSettingsKeys({...settingsKeys, razorpayId: e.target.value})} className="w-full border p-2 rounded" />
-        <label className="text-sm font-bold">Qikink Client ID</label><input value={settingsKeys.qikinkId} onChange={e => setSettingsKeys({...settingsKeys, qikinkId: e.target.value})} className="w-full border p-2 rounded" />
-        <label className="text-sm font-bold">Qikink Secret</label><input type="password" value={settingsKeys.qikinkSecret} onChange={e => setSettingsKeys({...settingsKeys, qikinkSecret: e.target.value})} className="w-full border p-2 rounded" />
+      <p className="text-sm text-gray-500">API credentials are stored in local storage for security.</p>
+      <div className="space-y-3">
+        <div><label className="text-xs font-bold uppercase text-gray-500">Razorpay Key ID</label><input type="password" value={settingsKeys.razorpayId} onChange={e => setSettingsKeys({...settingsKeys, razorpayId: e.target.value})} className="w-full border p-2 rounded mt-1" /></div>
+        <div><label className="text-xs font-bold uppercase text-gray-500">Qikink Client ID</label><input value={settingsKeys.qikinkId} onChange={e => setSettingsKeys({...settingsKeys, qikinkId: e.target.value})} className="w-full border p-2 rounded mt-1" /></div>
+        <div><label className="text-xs font-bold uppercase text-gray-500">Qikink Secret</label><input type="password" value={settingsKeys.qikinkSecret} onChange={e => setSettingsKeys({...settingsKeys, qikinkSecret: e.target.value})} className="w-full border p-2 rounded mt-1" /></div>
+        <div><label className="text-xs font-bold uppercase text-gray-500">Gemini AI Key</label><input type="password" value={settingsKeys.geminiKey} onChange={e => setSettingsKeys({...settingsKeys, geminiKey: e.target.value})} className="w-full border p-2 rounded mt-1" /></div>
       </div>
-      <div className="flex justify-between pt-4">
-        <button onClick={() => { if(confirm('Reset App?')) { localStorage.clear(); location.reload(); } }} className="text-red-600 text-sm">Factory Reset</button>
-        <button onClick={() => { localStorage.setItem('razorpay_key_id', settingsKeys.razorpayId); localStorage.setItem('qikink_client_id', settingsKeys.qikinkId); localStorage.setItem('qikink_client_secret', settingsKeys.qikinkSecret); alert('Saved!'); }} className="bg-[#0f3d3e] text-white px-4 py-2 rounded">Save</button>
+      <div className="flex justify-end pt-4">
+        <button onClick={() => { 
+          localStorage.setItem('razorpay_key_id', settingsKeys.razorpayId); 
+          localStorage.setItem('qikink_client_id', settingsKeys.qikinkId); 
+          localStorage.setItem('qikink_client_secret', settingsKeys.qikinkSecret); 
+          localStorage.setItem('gemini_api_key', settingsKeys.geminiKey);
+          alert('Saved!'); 
+        }} className="bg-[#0f3d3e] text-white px-6 py-2 rounded font-bold hover:bg-[#0a2b2c]">Save Settings</button>
+      </div>
+      
+      <div className="border-t pt-4 mt-8">
+        <h3 className="text-red-600 font-bold mb-2">Danger Zone</h3>
+        <button onClick={() => {
+          if (confirm("Are you sure? This will wipe all test data (Orders/Products) from your browser.")) {
+            localStorage.clear();
+            window.location.reload();
+          }
+        }} className="border border-red-200 text-red-600 px-4 py-2 rounded hover:bg-red-50 text-sm">Reset App Data (Factory Reset)</button>
       </div>
     </div>
   );
@@ -237,20 +418,34 @@ const App = () => {
   return (
     <DashboardLayout activeTab={activeAdminTab} setActiveTab={setActiveAdminTab}>
       {isProductFormOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="bg-white p-6 rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-white p-6 rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto animate-in zoom-in-95">
              <form onSubmit={handleSaveProduct} className="space-y-4">
-               <h3 className="font-bold text-lg">{editingProduct ? 'Edit' : 'Add'} Product</h3>
-               <input name="title" defaultValue={editingProduct?.title} placeholder="Title" required className="w-full border p-2 rounded" />
-               <input name="price" type="number" defaultValue={editingProduct?.price} placeholder="Price" required className="w-full border p-2 rounded" />
-               <select name="category" defaultValue={editingProduct?.category} className="w-full border p-2 rounded"><option>T-Shirts</option><option>Hoodies</option><option>Mugs</option></select>
-               <div className="grid grid-cols-3 gap-2">{['S','M','L','XL','XXL'].map(s => <input key={s} name={`sku_${s}`} defaultValue={editingProduct?.variants?.[s]} placeholder={`${s} SKU`} className="border p-1 text-sm rounded" />)}</div>
-               <div className="flex gap-2">{productImages.map((img,i) => <img key={i} src={img} className="w-12 h-12 object-cover"/>)}<input type="file" multiple onChange={handleImageUpload} /></div>
-               <div className="flex justify-end gap-2"><button type="button" onClick={() => setIsProductFormOpen(false)} className="text-gray-500">Cancel</button><button type="submit" className="bg-[#0f3d3e] text-white px-4 py-2 rounded">Save</button></div>
+               <h3 className="font-bold text-lg text-[#0f3d3e]">{editingProduct ? 'Edit' : 'Add'} Product</h3>
+               <input name="title" defaultValue={editingProduct?.title} placeholder="Product Title" required className="w-full border p-2 rounded focus:ring-2 focus:ring-[#0f3d3e] outline-none" />
+               <textarea name="description" defaultValue={editingProduct?.description} placeholder="Description" required className="w-full border p-2 rounded h-24 focus:ring-2 focus:ring-[#0f3d3e] outline-none" />
+               <div className="grid grid-cols-2 gap-4">
+                 <input name="price" type="number" defaultValue={editingProduct?.price} placeholder="Price (₹)" required className="w-full border p-2 rounded" />
+                 <select name="category" defaultValue={editingProduct?.category} className="w-full border p-2 rounded">
+                    {PRODUCT_CATEGORIES.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                 </select>
+               </div>
+               <div className="p-3 bg-gray-50 rounded-lg border">
+                  <label className="text-xs font-bold text-gray-500 uppercase block mb-2">Variants (Store SKU)</label>
+                  <p className="text-xs text-blue-600 mb-2">Copy "Store SKU" from your Qikink Dashboard for each size.</p>
+                  <div className="grid grid-cols-3 gap-2">{['S','M','L','XL','XXL'].map(s => <input key={s} name={`sku_${s}`} defaultValue={editingProduct?.variants?.[s]} placeholder={`${s} SKU`} className="border p-2 text-sm rounded w-full" />)}</div>
+               </div>
+               <div>
+                 <label className="text-xs font-bold text-gray-500 uppercase block mb-2">Images</label>
+                 <div className="flex gap-2 flex-wrap mb-2">{productImages.map((img, i) => <img key={i} src={img} className="w-16 h-16 object-cover rounded border"/>)}</div>
+                 <input type="file" multiple onChange={handleImageUpload} className="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-[#0f3d3e]/10 file:text-[#0f3d3e] hover:file:bg-[#0f3d3e]/20" />
+               </div>
+               <div className="flex justify-end gap-2 pt-4 border-t"><button type="button" onClick={() => setIsProductFormOpen(false)} className="text-gray-500 font-medium px-4">Cancel</button><button type="submit" className="bg-[#0f3d3e] text-white px-6 py-2 rounded-lg font-bold">Save Product</button></div>
              </form>
           </div>
         </div>
       )}
+      {selectedOrder && renderOrderDetailsModal()}
       {activeAdminTab === 'dashboard' && renderDashboard()}
       {activeAdminTab === 'orders' && renderOrders()}
       {activeAdminTab === 'products' && renderProducts()}
@@ -259,3 +454,4 @@ const App = () => {
   );
 };
 export default App;
+    
