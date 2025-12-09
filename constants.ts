@@ -146,7 +146,8 @@ export const MOCK_PRODUCTS: Product[] = [
 export const MOCK_ORDERS: Order[] = [
   {
     id: 'ORD-1001',
-    date: getDaysAgo(1), 
+    date: getDaysAgo(1),
+    createdAt: new Date(Date.now() - 86400000).toISOString(), 
     status: OrderStatus.PENDING,
     totalAmount: 499,
     customer: {
@@ -174,7 +175,8 @@ export const MOCK_ORDERS: Order[] = [
   },
   {
     id: 'ORD-1002',
-    date: getDaysAgo(0), 
+    date: getDaysAgo(0),
+    createdAt: new Date().toISOString(),
     status: OrderStatus.SHIPPED,
     qikinkOrderId: 'QK-998877',
     totalAmount: 1598,

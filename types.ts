@@ -44,7 +44,8 @@ export interface Order {
   items: OrderItem[];
   totalAmount: number;
   status: OrderStatus;
-  date: string;
+  date: string; // YYYY-MM-DD for grouping/charts
+  createdAt: string; // ISO Timestamp for exact display
   qikinkOrderId?: string;
   paymentMethod: 'COD' | 'PREPAID';
   paymentStatus: 'PENDING' | 'PAID' | 'FAILED';

@@ -85,7 +85,8 @@ const App = () => {
       items: cart, 
       totalAmount: cart.reduce((acc, item) => acc + (item.price * item.quantity), 0),
       status: OrderStatus.PENDING,
-      date: new Date().toLocaleDateString('en-CA'), // Local Date YYYY-MM-DD
+      date: new Date().toLocaleDateString('en-CA'), // Local Date YYYY-MM-DD (Used for Charts)
+      createdAt: new Date().toISOString(), // Exact Timestamp (Used for Display)
       paymentMethod, 
       paymentStatus: paymentMethod === 'PREPAID' ? 'PAID' : 'PENDING'
     };
@@ -206,7 +207,7 @@ const App = () => {
               <thead className="bg-gray-50">
                 <tr>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Order ID</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date & Time</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Customer</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Total</th>
@@ -217,7 +218,9 @@ const App = () => {
                 {orders.map(o => (
                   <tr key={o.id} className="hover:bg-gray-50 transition-colors">
                       <td className="px-6 py-4 whitespace-nowrap font-mono text-sm">{o.id}</td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{o.date}</td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        {o.createdAt ? new Date(o.createdAt).toLocaleString() : o.date}
+                      </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">{o.customer.name}</td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span className={`px-2 py-1 rounded-full text-xs font-bold ${o.status === OrderStatus.SHIPPED ? 'bg-green-100 text-green-700' : o.status === OrderStatus.SYNCED_TO_QIKINK ? 'bg-blue-100 text-blue-700' : 'bg-yellow-100 text-yellow-700'}`}>
@@ -250,9 +253,13 @@ const App = () => {
           <div className="bg-[#0f3d3e] text-white p-6 flex justify-between items-start">
              <div>
                <h3 className="text-xl font-bold flex items-center gap-2">Order #{o.id}</h3>
-               <div className="flex gap-2 mt-2">
-                 <span className="bg-white/20 px-2 py-0.5 rounded text-xs font-bold">{o.date}</span>
-                 <span className={`px-2 py-0.5 rounded text-xs font-bold ${o.paymentMethod === 'PREPAID' ? 'bg-green-500 text-white' : 'bg-orange-500 text-white'}`}>{o.paymentMethod}</span>
+               <div className="flex flex-col gap-1 mt-2">
+                 <span className="text-xs text-white/80 font-mono">
+                    {o.createdAt ? new Date(o.createdAt).toLocaleString() : o.date}
+                 </span>
+                 <div>
+                    <span className={`px-2 py-0.5 rounded text-xs font-bold ${o.paymentMethod === 'PREPAID' ? 'bg-green-500 text-white' : 'bg-orange-500 text-white'}`}>{o.paymentMethod}</span>
+                 </div>
                </div>
              </div>
              <button onClick={() => setSelectedOrder(null)} className="text-white/70 hover:text-white"><X size={24} /></button>
@@ -454,4 +461,3 @@ const App = () => {
   );
 };
 export default App;
-    
