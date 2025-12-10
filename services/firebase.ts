@@ -1,143 +1,152 @@
-import { initializeApp } from "firebase/app";
-import { 
-  getFirestore, 
-  collection, 
-  query, 
-  orderBy, 
-  onSnapshot, 
-  setDoc, 
-  doc, 
-  updateDoc, 
-  deleteDoc,
-  Firestore 
-} from "firebase/firestore";
 import { Order, Product } from "../types";
 import { MOCK_PRODUCTS, MOCK_ORDERS } from "../constants";
 
-// Configuration from Environment Variables (Set these in Netlify)
-// Using a helper to safely access env vars without crashing
-const getEnv = (key: string) => {
-  try {
-    // @ts-ignore
-    return import.meta.env?.[key];
-  } catch {
-    return undefined;
+// --- LOCAL STORAGE EVENT SYSTEM ---
+// This ensures that when we save to localStorage, the UI updates instantly
+const notifyLocalSubscribers = () => {
+  if (typeof window !== 'undefined') {
+    // Event for the current tab
+    window.dispatchEvent(new Event('sopiq_storage_update'));
   }
 };
 
-const firebaseConfig = {
-  apiKey: getEnv('VITE_FIREBASE_API_KEY'),
-  authDomain: getEnv('VITE_FIREBASE_AUTH_DOMAIN'),
-  projectId: getEnv('VITE_FIREBASE_PROJECT_ID'),
-  storageBucket: getEnv('VITE_FIREBASE_STORAGE_BUCKET'),
-  messagingSenderId: getEnv('VITE_FIREBASE_MESSAGING_SENDER_ID'),
-  appId: getEnv('VITE_FIREBASE_APP_ID')
-};
-
-// Initialize Firebase only if config is present
-let db: Firestore | null = null;
-if (firebaseConfig.apiKey) {
-  try {
-    const app = initializeApp(firebaseConfig);
-    db = getFirestore(app);
-  } catch (e) {
-    console.error("Firebase Init Failed:", e);
-  }
-}
-
-// --- Subscription Helpers (Real-Time Listeners) ---
+// --- SUBSCRIPTIONS ---
 
 export const subscribeToOrders = (callback: (orders: Order[]) => void) => {
-  if (!db) {
-    // Fallback to LocalStorage/Mock if no DB
-    const saved = localStorage.getItem('sopiq_orders');
-    callback(saved ? JSON.parse(saved) : MOCK_ORDERS);
-    return () => {};
-  }
-
-  const q = query(collection(db, "orders"), orderBy("date", "desc"));
-  return onSnapshot(q, (snapshot) => {
-    const orders = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Order));
-    callback(orders);
+  const loadLocal = () => {
+    try {
+      const saved = localStorage.getItem('sopiq_orders');
+      // If nothing saved, default to MOCKs.
+      callback(saved ? JSON.parse(saved) : MOCK_ORDERS);
+    } catch (e) {
+      callback(MOCK_ORDERS);
+    }
+  };
+  
+  // Load immediately
+  loadLocal();
+  
+  // Listen for updates in the SAME tab
+  window.addEventListener('sopiq_storage_update', loadLocal);
+  
+  // Listen for updates in OTHER tabs (e.g., Admin tab updates, Store tab listens)
+  window.addEventListener('storage', (e) => {
+    if (e.key === 'sopiq_orders') loadLocal();
   });
+
+  return () => {
+    window.removeEventListener('sopiq_storage_update', loadLocal);
+    window.removeEventListener('storage', loadLocal);
+  };
 };
 
 export const subscribeToProducts = (callback: (products: Product[]) => void) => {
-  if (!db) {
-    const saved = localStorage.getItem('sopiq_products');
-    callback(saved ? JSON.parse(saved) : MOCK_PRODUCTS);
-    return () => {};
-  }
-
-  const q = query(collection(db, "products"));
-  return onSnapshot(q, (snapshot) => {
-    const products = snapshot.docs.map(d => ({ ...d.data(), id: d.id } as Product));
-    if (products.length === 0) {
-        // Auto-seed if empty
-        initializeMockData();
+  const loadLocal = () => {
+    try {
+      const saved = localStorage.getItem('sopiq_products');
+      // If nothing is saved, show MOCK_PRODUCTS.
+      // If saved data exists, use it.
+      callback(saved ? JSON.parse(saved) : MOCK_PRODUCTS);
+    } catch (e) {
+      callback(MOCK_PRODUCTS);
     }
-    callback(products);
+  };
+
+  loadLocal();
+  
+  // Listen for updates in the SAME tab
+  window.addEventListener('sopiq_storage_update', loadLocal);
+
+  // Listen for updates in OTHER tabs
+  window.addEventListener('storage', (e) => {
+    if (e.key === 'sopiq_products') loadLocal();
   });
+
+  return () => {
+    window.removeEventListener('sopiq_storage_update', loadLocal);
+    window.removeEventListener('storage', loadLocal);
+  };
 };
 
-// --- Action Helpers ---
+// --- ACTIONS ---
 
 export const addNewOrder = async (order: Order) => {
-  if (!db) {
-    // LocalStorage Fallback
-    const orders = JSON.parse(localStorage.getItem('sopiq_orders') || '[]');
-    orders.unshift(order);
-    localStorage.setItem('sopiq_orders', JSON.stringify(orders));
-    return;
+  let currentOrders: Order[] = [];
+  try {
+      const saved = localStorage.getItem('sopiq_orders');
+      currentOrders = saved ? JSON.parse(saved) : [...MOCK_ORDERS];
+  } catch (e) {
+      currentOrders = [...MOCK_ORDERS];
   }
-  // Use setDoc to preserve the custom ID we generated (ORD-XXXX)
-  await setDoc(doc(db, "orders", order.id), order);
+  
+  currentOrders.unshift(order);
+  localStorage.setItem('sopiq_orders', JSON.stringify(currentOrders));
+  notifyLocalSubscribers();
 };
 
 export const updateOrderStatus = async (orderId: string, updates: Partial<Order>) => {
-  if (!db) {
-    const orders = JSON.parse(localStorage.getItem('sopiq_orders') || '[]');
-    const updated = orders.map((o: Order) => o.id === orderId ? { ...o, ...updates } : o);
-    localStorage.setItem('sopiq_orders', JSON.stringify(updated));
-    return;
+  let orders: Order[] = [];
+  try {
+    const saved = localStorage.getItem('sopiq_orders');
+    orders = saved ? JSON.parse(saved) : [...MOCK_ORDERS];
+  } catch {
+    orders = [...MOCK_ORDERS];
   }
-  await updateDoc(doc(db, "orders", orderId), updates);
+  
+  const updated = orders.map((o: Order) => o.id === orderId ? { ...o, ...updates } : o);
+  localStorage.setItem('sopiq_orders', JSON.stringify(updated));
+  notifyLocalSubscribers();
 };
 
 export const addProductToDb = async (product: Product) => {
-  if (!db) {
-     const products = JSON.parse(localStorage.getItem('sopiq_products') || '[]');
-     products.push(product);
-     localStorage.setItem('sopiq_products', JSON.stringify(products));
-     return;
-  }
-  await setDoc(doc(db, "products", product.id), product);
+   let products: Product[] = [];
+   try {
+     const saved = localStorage.getItem('sopiq_products');
+     products = saved ? JSON.parse(saved) : [...MOCK_PRODUCTS];
+   } catch {
+     products = [...MOCK_PRODUCTS];
+   }
+   
+   products.push(product);
+   localStorage.setItem('sopiq_products', JSON.stringify(products));
+   notifyLocalSubscribers(); // Triggers UI update
 };
 
 export const updateProductInDb = async (product: Product) => {
-  if (!db) {
-    const products = JSON.parse(localStorage.getItem('sopiq_products') || '[]');
-    const updated = products.map((p: Product) => p.id === product.id ? product : p);
-    localStorage.setItem('sopiq_products', JSON.stringify(updated));
-    return;
+  let products: Product[] = [];
+  try {
+    const saved = localStorage.getItem('sopiq_products');
+    products = saved ? JSON.parse(saved) : [...MOCK_PRODUCTS];
+  } catch {
+    products = [...MOCK_PRODUCTS];
   }
-  await updateDoc(doc(db, "products", product.id), product);
+
+  const updated = products.map((p: Product) => p.id === product.id ? product : p);
+  localStorage.setItem('sopiq_products', JSON.stringify(updated));
+  notifyLocalSubscribers();
 };
 
 export const deleteProductFromDb = async (productId: string) => {
-    if(!db) {
-        const products = JSON.parse(localStorage.getItem('sopiq_products') || '[]');
-        const updated = products.filter((p: Product) => p.id !== productId);
-        localStorage.setItem('sopiq_products', JSON.stringify(updated));
-        return;
+    let products: Product[] = [];
+    try {
+        const saved = localStorage.getItem('sopiq_products');
+        products = saved ? JSON.parse(saved) : [...MOCK_PRODUCTS];
+    } catch {
+        products = [...MOCK_PRODUCTS];
     }
-    await deleteDoc(doc(db, "products", productId));
+
+    const updated = products.filter((p: Product) => p.id !== productId);
+    localStorage.setItem('sopiq_products', JSON.stringify(updated));
+    notifyLocalSubscribers();
 };
 
 export const initializeMockData = async () => {
-  if (!db) return;
-  // Seed Products
-  for (const p of MOCK_PRODUCTS) {
-    await setDoc(doc(db, "products", p.id), p);
-  }
+    // Only set if not already set, to prevent overwriting user data on reload
+    if (!localStorage.getItem('sopiq_products')) {
+        localStorage.setItem('sopiq_products', JSON.stringify(MOCK_PRODUCTS));
+    }
+    if (!localStorage.getItem('sopiq_orders')) {
+        localStorage.setItem('sopiq_orders', JSON.stringify(MOCK_ORDERS));
+    }
+    notifyLocalSubscribers();
 };
