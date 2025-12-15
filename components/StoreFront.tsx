@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useCallback, memo } from 'react';
 import { 
-  ShoppingCart, Star, X, Plus, Minus, ArrowRight, ShieldCheck, CreditCard, Banknote, Loader2, Lock, ShoppingBag, Truck, Phone, Mail, RotateCcw, Menu, ChevronRight, Package, Share2, Heart, Zap, AlertCircle, Clock, MapPin, MessageCircle, Video, CheckCircle, Printer, Download, User
+  ShoppingCart, Star, X, Plus, Minus, ArrowRight, ShieldCheck, CreditCard, Banknote, Loader2, Lock, ShoppingBag, Truck, Phone, Mail, RotateCcw, Menu, ChevronRight, Package, Share2, Heart, Zap, AlertCircle, Clock, MapPin, MessageCircle, Video, CheckCircle, Printer, Download, User, Instagram
 } from 'lucide-react';
 import { Product, CartItem, Customer, Order } from '../types';
 import { initiatePayment } from '../services/paymentService';
@@ -602,22 +602,21 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                <Mail className="text-[#0f3d3e]" size={20} />
                <div>
                  <div className="text-xs font-bold uppercase text-gray-500">Email Support</div>
-                 <a href="mailto:support@sopiqstore.com" className="text-blue-600 font-medium">support@sopiqstore.com</a>
+                 <a href="mailto:moneygrowthhack7@gmail.com" className="text-blue-600 font-medium">moneygrowthhack7@gmail.com</a>
                </div>
             </div>
             <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-               <MessageCircle className="text-green-600" size={20} />
+               <Instagram className="text-pink-600" size={20} />
                <div>
-                 <div className="text-xs font-bold uppercase text-gray-500">WhatsApp</div>
-                 <div className="font-medium">+91 98765 43210</div>
-                 <div className="text-xs text-gray-400">Mon-Sat, 10 AM - 6 PM</div>
+                 <div className="text-xs font-bold uppercase text-gray-500">Instagram</div>
+                 <a href="https://instagram.com/sopiqstore" target="_blank" rel="noreferrer" className="text-pink-600 font-medium">@sopiqstore</a>
                </div>
             </div>
-            <div className="flex items-start gap-3 p-3 bg-gray-50 rounded-lg">
+             <div className="flex items-start gap-3 p-3 bg-gray-50 rounded-lg">
                <MapPin className="text-gray-400 mt-1" size={20} />
                <div>
-                 <div className="text-xs font-bold uppercase text-gray-500">Registered Office</div>
-                 <div className="text-sm text-gray-600">SopiqStore, 123 Fashion Street, Startup Hub, Bengaluru, India - 560001</div>
+                 <div className="text-xs font-bold uppercase text-gray-500">Location</div>
+                 <div className="text-sm text-gray-600">India</div>
                </div>
             </div>
           </div>

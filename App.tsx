@@ -1,6 +1,5 @@
-
 import React, { useState, useEffect, useCallback } from 'react';
-import { Package, ShoppingCart, TrendingUp, Plus, Edit2, Trash2, Eye, X, User, MapPin, Phone, Mail, Calendar, CreditCard, Truck } from 'lucide-react';
+import { Package, ShoppingCart, TrendingUp, Plus, Edit2, Trash2, Eye, X, User, MapPin, Phone, Mail, Calendar, CreditCard, Truck, Database, Copy, Check, AlertTriangle, Wifi, WifiOff, Info } from 'lucide-react';
 import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import DashboardLayout from './components/DashboardLayout';
 import StatsCard from './components/StatsCard';
@@ -15,7 +14,8 @@ import {
   updateOrderStatus, 
   addProductToDb, 
   updateProductInDb, 
-  deleteProductFromDb 
+  deleteProductFromDb,
+  initializeMockData
 } from './services/firebase';
 import { PRODUCT_CATEGORIES } from './constants';
 
@@ -24,6 +24,7 @@ const App = () => {
   const [activeAdminTab, setActiveAdminTab] = useState('dashboard');
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isFirebaseReady, setIsFirebaseReady] = useState(false);
   
   // -- REAL-TIME DATA --
   const [orders, setOrders] = useState<Order[]>([]);
@@ -40,11 +41,16 @@ const App = () => {
 
   // Subscribe to Firestore on mount
   useEffect(() => {
+    // Check if Firebase is configured
+    const hasConfig = !!localStorage.getItem('firebase_config');
+    setIsFirebaseReady(hasConfig);
+
+    initializeMockData(); // Seed data if empty
     const unsubOrders = subscribeToOrders(setOrders);
     const unsubProducts = subscribeToProducts(setProducts);
     return () => {
-      unsubOrders();
-      unsubProducts();
+      if (typeof unsubOrders === 'function') unsubOrders();
+      if (typeof unsubProducts === 'function') unsubProducts();
     };
   }, []);
 
@@ -55,12 +61,14 @@ const App = () => {
   const [productImages, setProductImages] = useState<string[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [copiedAddress, setCopiedAddress] = useState(false);
   
   const [settingsKeys, setSettingsKeys] = useState({
     razorpayId: localStorage.getItem('razorpay_key_id') || '',
     qikinkId: localStorage.getItem('qikink_client_id') || '',
     qikinkSecret: localStorage.getItem('qikink_client_secret') || '',
-    geminiKey: localStorage.getItem('gemini_api_key') || ''
+    geminiKey: localStorage.getItem('gemini_api_key') || '',
+    firebaseConfig: localStorage.getItem('firebase_config') || ''
   });
 
   // --- Handlers (Memoized) ---
@@ -159,6 +167,15 @@ const App = () => {
       }
     } catch (error: any) { alert("Sync Failed: " + error.message); } finally { setSyncingId(null); }
   };
+  
+  const handleMarkProcessedManual = (orderId: string) => {
+      if(confirm("Mark this order as 'Processing'? Do this after you have manually placed the order on Qikink.")) {
+          updateOrderStatus(orderId, { status: OrderStatus.PROCESSING });
+          if (selectedOrder?.id === orderId) {
+              setSelectedOrder(prev => prev ? { ...prev, status: OrderStatus.PROCESSING } : null);
+          }
+      }
+  };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
@@ -169,6 +186,19 @@ const App = () => {
         reader.readAsDataURL(file as Blob);
       });
     }
+  };
+  
+  const copyAddressToClipboard = (o: Order) => {
+      const text = `Name: ${o.customer.name}
+Phone: ${o.customer.phone}
+Email: ${o.customer.email}
+Address: ${o.customer.address_line1}
+City: ${o.customer.city}
+State: ${o.customer.state}
+Pincode: ${o.customer.pincode}`;
+      navigator.clipboard.writeText(text);
+      setCopiedAddress(true);
+      setTimeout(() => setCopiedAddress(false), 2000);
   };
 
   const renderDashboard = () => {
@@ -182,6 +212,19 @@ const App = () => {
     });
     return (
       <div className="space-y-6">
+        {!isFirebaseReady && (
+            <div className="bg-blue-50 border border-blue-200 p-4 rounded-xl flex items-start gap-3 text-blue-900">
+                <Info className="shrink-0 mt-0.5 text-blue-600" />
+                <div>
+                    <h4 className="font-bold">Operating in Local Mode</h4>
+                    <p className="text-sm mt-1">
+                      Your store is running perfectly on your device. Orders are saved here. 
+                      <br/>
+                      <span className="text-xs opacity-80">To sync across devices later, you can add a free Firebase Config in Settings.</span>
+                    </p>
+                </div>
+            </div>
+        )}
         <h1 className="text-2xl font-bold">Dashboard</h1>
         {/* Mobile Responsive Grid: 2 cols on mobile, 4 on desktop */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6">
@@ -275,12 +318,19 @@ const App = () => {
                   <div className="flex items-center gap-2 text-sm text-gray-600 mt-1"><Phone size={14}/> {o.customer.phone}</div>
                   <div className="flex items-center gap-2 text-sm text-gray-600 mt-1"><Mail size={14}/> {o.customer.email}</div>
                </div>
-               <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
+               <div className="bg-gray-50 p-4 rounded-xl border border-gray-100 relative group">
                   <h4 className="text-sm font-bold text-gray-500 uppercase mb-3 flex items-center gap-2"><MapPin size={16}/> Shipping Address</h4>
-                  <p className="text-sm leading-relaxed">
-                    {o.customer.address_line1}<br/>
+                  <p className="text-sm leading-relaxed whitespace-pre-line">
+                    {o.customer.address_line1}
+                    <br/>
                     {o.customer.city}, {o.customer.state} - {o.customer.pincode}
                   </p>
+                  <button 
+                    onClick={() => copyAddressToClipboard(o)}
+                    className="absolute top-4 right-4 bg-white border border-gray-300 text-gray-600 px-3 py-1 rounded text-xs font-bold hover:bg-[#0f3d3e] hover:text-white flex items-center gap-1 transition-colors shadow-sm"
+                  >
+                     {copiedAddress ? <Check size={14}/> : <Copy size={14}/>} {copiedAddress ? 'Copied' : 'Copy'}
+                  </button>
                </div>
             </div>
 
@@ -320,8 +370,8 @@ const App = () => {
               </div>
             </div>
 
-            {/* Sync Status */}
-            {o.qikinkOrderId && (
+            {/* Sync Status / Manual Tools */}
+            {o.qikinkOrderId ? (
                <div className="bg-green-50 border border-green-200 p-4 rounded-xl flex items-center gap-3 text-green-800">
                   <Truck size={20} />
                   <div>
@@ -329,6 +379,16 @@ const App = () => {
                     <p className="text-xs">Qikink ID: {o.qikinkOrderId}</p>
                   </div>
                </div>
+            ) : (
+                <div className="bg-blue-50 border border-blue-200 p-4 rounded-xl">
+                    <h4 className="text-sm font-bold text-blue-900 mb-2">Manual Fulfillment Steps</h4>
+                    <ol className="list-decimal list-inside text-sm text-blue-800 space-y-1">
+                        <li>Click "Copy" on the Shipping Address box above.</li>
+                        <li>Log in to your Qikink Dashboard and create a new order.</li>
+                        <li>Paste customer details and add the items listed above.</li>
+                        <li>Once ordered, come back here and click <strong>"Mark as Processing"</strong> below.</li>
+                    </ol>
+                </div>
             )}
           </div>
 
@@ -336,13 +396,23 @@ const App = () => {
           <div className="p-4 border-t bg-gray-50 flex justify-end gap-3">
              <button onClick={() => setSelectedOrder(null)} className="px-4 py-2 text-gray-600 font-medium hover:bg-gray-200 rounded-lg">Close</button>
              {o.status === OrderStatus.PENDING && (
-                <button 
-                  onClick={() => handleSync(o.id)} 
-                  disabled={syncingId === o.id}
-                  className="bg-[#0f3d3e] text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 hover:bg-[#0a2b2c] disabled:opacity-50"
-                >
-                  {syncingId === o.id ? 'Syncing...' : <><Truck size={18}/> Sync to Qikink</>}
-                </button>
+                 <>
+                    <button 
+                    onClick={() => handleMarkProcessedManual(o.id)}
+                    className="border border-[#0f3d3e] text-[#0f3d3e] px-4 py-2 rounded-lg font-bold hover:bg-[#0f3d3e]/5"
+                    >
+                    Mark as Processing
+                    </button>
+                    {/* Optional Auto-Sync Button - Hidden if user prefers manual 
+                    <button 
+                        onClick={() => handleSync(o.id)} 
+                        disabled={syncingId === o.id}
+                        className="bg-[#0f3d3e] text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 hover:bg-[#0a2b2c] disabled:opacity-50"
+                    >
+                        {syncingId === o.id ? 'Syncing...' : <><Truck size={18}/> Auto-Sync</>}
+                    </button>
+                    */}
+                 </>
              )}
           </div>
         </div>
@@ -376,19 +446,46 @@ const App = () => {
     <div className="max-w-xl mx-auto bg-white p-6 rounded-xl border shadow-sm space-y-4">
       <h2 className="text-xl font-bold">API Configuration</h2>
       <p className="text-sm text-gray-500">API credentials are stored in local storage for security.</p>
+      
+      {/* Status Banner */}
+      <div className={`p-4 rounded-lg flex items-center gap-3 border ${isFirebaseReady ? 'bg-green-50 border-green-200 text-green-800' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>
+          {isFirebaseReady ? <Wifi className="shrink-0"/> : <WifiOff className="shrink-0"/>}
+          <div>
+              <div className="font-bold">{isFirebaseReady ? "System Online (Live)" : "Local Mode (Offline)"}</div>
+              <div className="text-xs mt-1">{isFirebaseReady ? "Customer data is syncing to Cloud." : "Data is stored on this device. Safe for testing."}</div>
+          </div>
+      </div>
+
       <div className="space-y-3">
         <div><label className="text-xs font-bold uppercase text-gray-500">Razorpay Key ID</label><input type="password" value={settingsKeys.razorpayId} onChange={e => setSettingsKeys({...settingsKeys, razorpayId: e.target.value})} className="w-full border p-2 rounded mt-1" /></div>
         <div><label className="text-xs font-bold uppercase text-gray-500">Qikink Client ID</label><input value={settingsKeys.qikinkId} onChange={e => setSettingsKeys({...settingsKeys, qikinkId: e.target.value})} className="w-full border p-2 rounded mt-1" /></div>
         <div><label className="text-xs font-bold uppercase text-gray-500">Qikink Secret</label><input type="password" value={settingsKeys.qikinkSecret} onChange={e => setSettingsKeys({...settingsKeys, qikinkSecret: e.target.value})} className="w-full border p-2 rounded mt-1" /></div>
         <div><label className="text-xs font-bold uppercase text-gray-500">Gemini AI Key</label><input type="password" value={settingsKeys.geminiKey} onChange={e => setSettingsKeys({...settingsKeys, geminiKey: e.target.value})} className="w-full border p-2 rounded mt-1" /></div>
+        
+        {/* Firebase Config Section */}
+        <div className="pt-4 border-t">
+          <label className="flex items-center gap-2 text-xs font-bold uppercase text-[#0f3d3e] mb-2"><Database size={14}/> Firebase Config (JSON)</label>
+          <p className="text-xs text-gray-600 mb-2">
+             <strong>How to get this:</strong> Go to <a href="https://console.firebase.google.com" target="_blank" className="text-blue-600 underline">Firebase Console</a> {'>'} Create Project {'>'} Project Settings {'>'} General {'>'} Scroll to "Your apps" {'>'} Select Web {'>'} Copy the <code>firebaseConfig</code> object.
+          </p>
+          <textarea 
+            placeholder='Paste your firebase config object here: { "apiKey": "...", "authDomain": "...", ... }' 
+            value={settingsKeys.firebaseConfig} 
+            onChange={e => setSettingsKeys({...settingsKeys, firebaseConfig: e.target.value})} 
+            className="w-full border p-2 rounded mt-1 h-32 text-xs font-mono bg-gray-50"
+          />
+        </div>
       </div>
+
       <div className="flex justify-end pt-4">
         <button onClick={() => { 
           localStorage.setItem('razorpay_key_id', settingsKeys.razorpayId); 
           localStorage.setItem('qikink_client_id', settingsKeys.qikinkId); 
           localStorage.setItem('qikink_client_secret', settingsKeys.qikinkSecret); 
           localStorage.setItem('gemini_api_key', settingsKeys.geminiKey);
-          alert('Saved!'); 
+          localStorage.setItem('firebase_config', settingsKeys.firebaseConfig);
+          alert('Saved! Reloading to apply changes...');
+          window.location.reload(); 
         }} className="bg-[#0f3d3e] text-white px-6 py-2 rounded font-bold hover:bg-[#0a2b2c]">Save Settings</button>
       </div>
       
@@ -424,6 +521,13 @@ const App = () => {
 
   return (
     <DashboardLayout activeTab={activeAdminTab} setActiveTab={setActiveAdminTab}>
+      <div className="flex justify-between items-center mb-4 lg:hidden">
+         {/* Mobile Status Indicator */}
+         <div className={`text-xs px-2 py-1 rounded border flex items-center gap-1 ${isFirebaseReady ? 'bg-green-100 text-green-800 border-green-200' : 'bg-blue-100 text-blue-800 border-blue-200'}`}>
+            <div className={`w-2 h-2 rounded-full ${isFirebaseReady ? 'bg-green-600' : 'bg-blue-500'}`}></div>
+            {isFirebaseReady ? 'Live Mode' : 'Local Mode'}
+         </div>
+      </div>
       {isProductFormOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="bg-white p-6 rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto animate-in zoom-in-95">
