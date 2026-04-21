@@ -102,7 +102,7 @@ const TrackOrderModal = memo(({ onClose, onGetOrderDetail }: { onClose: () => vo
               </div>
           )}
           <div className="w-full bg-gray-200 rounded-full h-2.5 mt-2">
-              <div className={`${BRAND.secondary} h-2.5 rounded-full transition-all duration-1000`} style={{ width: result.status === 'DELIVERED' ? '100%' : result.status === 'SHIPPED' ? '75%' : result.status === 'SYNCED_TO_QIKINK' ? '50%' : '25%' }}></div>
+              <div className={`${BRAND.secondary} h-2.5 rounded-full transition-all duration-1000`} style={{ width: result.status === 'DELIVERED' ? '100%' : result.status === 'SHIPPED' ? '75%' : result.status === 'PROCESSING' ? '50%' : '25%' }}></div>
           </div>
         </div>
       )}

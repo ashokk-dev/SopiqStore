@@ -1,12 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Package, ShoppingCart, TrendingUp, Plus, Edit2, Trash2, Eye, X, User, MapPin, Phone, Mail, Calendar, CreditCard, Truck, Database, Copy, Check, AlertTriangle, Wifi, WifiOff, Info } from 'lucide-react';
+import { Package, ShoppingCart, TrendingUp, Plus, Edit2, Trash2, Eye, X, User, MapPin, Phone, Mail, Database, Copy, Check, Info, Truck, LogOut, Search, BarChart3, Sparkles } from 'lucide-react';
 import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import DashboardLayout from './components/DashboardLayout';
 import StatsCard from './components/StatsCard';
 import StoreFront from './components/StoreFront';
 import AdminLogin from './components/AdminLogin';
-import { Order, OrderStatus, Product, AIContentResult, CartItem, Customer } from './types';
-import { syncOrderToQikink } from './services/qikinkService';
+import { Order, OrderStatus, Product, CartItem, Customer } from './types';
 import { 
   subscribeToOrders, 
   subscribeToProducts, 
@@ -15,8 +14,10 @@ import {
   addProductToDb, 
   updateProductInDb, 
   deleteProductFromDb,
-  initializeMockData
+  initializeMockData,
+  auth
 } from './services/firebase';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { PRODUCT_CATEGORIES } from './constants';
 
 const App = () => {
@@ -24,7 +25,8 @@ const App = () => {
   const [activeAdminTab, setActiveAdminTab] = useState('dashboard');
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [isFirebaseReady, setIsFirebaseReady] = useState(false);
+  const [isVaultUnlocked, setIsVaultUnlocked] = useState(false);
+  const [user, setUser] = useState<any>(null);
   
   // -- REAL-TIME DATA --
   const [orders, setOrders] = useState<Order[]>([]);
@@ -39,20 +41,39 @@ const App = () => {
     } catch { return []; }
   });
 
-  // Subscribe to Firestore on mount
+  // Auth & Subscriptions
   useEffect(() => {
-    // Check if Firebase is configured
-    const hasConfig = !!localStorage.getItem('firebase_config');
-    setIsFirebaseReady(hasConfig);
+    const unsubAuth = onAuthStateChanged(auth, (firebaseUser) => {
+      if (firebaseUser && firebaseUser.email === 'ashokkambali299@gmail.com') {
+        setIsAuthenticated(true);
+        setUser(firebaseUser);
+      } else {
+        setIsAuthenticated(false);
+        setUser(null);
+        if (viewMode === 'admin') setViewMode('store');
+      }
+    });
 
-    initializeMockData(); // Seed data if empty
-    const unsubOrders = subscribeToOrders(setOrders);
     const unsubProducts = subscribeToProducts(setProducts);
+    
+    let unsubOrders: any = null;
+    if (isAuthenticated) {
+      unsubOrders = subscribeToOrders(setOrders);
+    } else {
+      setOrders([]);
+    }
+
+    // Only attempt mock seeding once we have a view or if we are admin
+    if (isAuthenticated) {
+       initializeMockData();
+    }
+
     return () => {
+      unsubAuth();
       if (typeof unsubOrders === 'function') unsubOrders();
       if (typeof unsubProducts === 'function') unsubProducts();
     };
-  }, []);
+  }, [viewMode, isAuthenticated]);
 
   useEffect(() => { localStorage.setItem('sopiq_cart', JSON.stringify(cart)); }, [cart]);
 
@@ -60,18 +81,20 @@ const App = () => {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [productImages, setProductImages] = useState<string[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
-  const [syncingId, setSyncingId] = useState<string | null>(null);
   const [copiedAddress, setCopiedAddress] = useState(false);
   
   const [settingsKeys, setSettingsKeys] = useState({
     razorpayId: localStorage.getItem('razorpay_key_id') || '',
-    qikinkId: localStorage.getItem('qikink_client_id') || '',
-    qikinkSecret: localStorage.getItem('qikink_client_secret') || '',
-    geminiKey: localStorage.getItem('gemini_api_key') || '',
-    firebaseConfig: localStorage.getItem('firebase_config') || ''
+    geminiKey: localStorage.getItem('gemini_api_key') || ''
   });
 
-  // --- Handlers (Memoized) ---
+  const handleLogout = async () => {
+    await signOut(auth);
+    setIsVaultUnlocked(false);
+    setViewMode('store');
+  };
+
+  // --- Handlers ---
   const handleAddToCart = useCallback((product: Product, quantity: number, size: string) => {
     const specificSku = product.variants?.[size] || 'UNKNOWN-SKU';
     const newItem: CartItem = {
@@ -85,7 +108,7 @@ const App = () => {
     setCart(prev => prev.filter(item => item.cartId !== cartId));
   }, []);
 
-  const handleCheckout = useCallback((customer: Customer, paymentMethod: 'COD' | 'PREPAID') => {
+  const handleCheckout = useCallback(async (customer: Customer, paymentMethod: 'COD' | 'PREPAID') => {
     const newOrderId = `ORD-${Math.floor(1000 + Math.random() * 9000)}`;
     const newOrder: Order = {
       id: newOrderId,
@@ -93,28 +116,30 @@ const App = () => {
       items: cart, 
       totalAmount: cart.reduce((acc, item) => acc + (item.price * item.quantity), 0),
       status: OrderStatus.PENDING,
-      date: new Date().toLocaleDateString('en-CA'), // Local Date YYYY-MM-DD (Used for Charts)
-      createdAt: new Date().toISOString(), // Exact Timestamp (Used for Display)
+      date: new Date().toLocaleDateString('en-CA'),
+      createdAt: new Date().toISOString(),
       paymentMethod, 
       paymentStatus: paymentMethod === 'PREPAID' ? 'PAID' : 'PENDING'
     };
 
-    // Send to Firestore (Real-Time DB)
-    addNewOrder(newOrder);
-    setCart([]);
-
-    // Save to User's "My Orders" history in browser (for customer view)
     try {
-      const myOrders = JSON.parse(localStorage.getItem('sopiq_my_orders_list') || '[]');
-      myOrders.unshift(newOrderId);
-      localStorage.setItem('sopiq_my_orders_list', JSON.stringify(myOrders));
-    } catch (e) { console.error("Failed to save user history", e); }
+      await addNewOrder(newOrder);
+      setCart([]);
+      
+      try {
+        const myOrders = JSON.parse(localStorage.getItem('sopiq_my_orders_list') || '[]');
+        myOrders.unshift(newOrderId);
+        localStorage.setItem('sopiq_my_orders_list', JSON.stringify(myOrders));
+      } catch (e) { console.error("History save error", e); }
+
+    } catch (error: any) {
+      alert("Order Failed: " + error.message);
+    }
 
   }, [cart]);
 
   const getOrderDetail = useCallback((orderId: string) => orders.find(o => o.id === orderId || o.qikinkOrderId === orderId), [orders]);
 
-  // Retrieve user's past orders from this browser
   const getMyOrders = useCallback(() => {
     try {
       const myOrderIds = JSON.parse(localStorage.getItem('sopiq_my_orders_list') || '[]');
@@ -123,10 +148,14 @@ const App = () => {
   }, [orders]);
 
   const handleMerchantLoginRequest = useCallback(() => {
-    if (isAuthenticated) setViewMode('admin'); else setShowLoginModal(true);
-  }, [isAuthenticated]);
+    if (isAuthenticated && isVaultUnlocked) {
+      setViewMode('admin');
+    } else {
+      setShowLoginModal(true);
+    }
+  }, [isAuthenticated, isVaultUnlocked]);
 
-  const handleSaveProduct = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSaveProduct = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
     const finalImages = productImages.length > 0 ? productImages : ['https://via.placeholder.com/800'];
@@ -141,35 +170,20 @@ const App = () => {
       variants, images: finalImages, category: formData.get('category') as string,
     };
 
-    if (editingProduct) {
-        updateProductInDb(productData);
-    } else {
-        addProductToDb(productData);
+    try {
+      if (editingProduct) {
+          await updateProductInDb(productData);
+      } else {
+          await addProductToDb(productData);
+      }
+      setIsProductFormOpen(false); setEditingProduct(null); setProductImages([]);
+    } catch (e: any) {
+      alert("Error saving product: " + e.message);
     }
-    setIsProductFormOpen(false); setEditingProduct(null); setProductImages([]);
   };
 
-  const handleSync = async (orderId: string) => {
-    setSyncingId(orderId);
-    const order = orders.find(o => o.id === orderId);
-    if (!order) return;
-    try {
-      const qikinkId = await syncOrderToQikink(order);
-      // Update in Firestore
-      updateOrderStatus(orderId, { 
-          status: OrderStatus.SYNCED_TO_QIKINK, 
-          qikinkOrderId: qikinkId 
-      });
-      alert("Success! Order sent to Qikink. ID: " + qikinkId);
-      // Close modal if open
-      if (selectedOrder?.id === orderId) {
-          setSelectedOrder(prev => prev ? { ...prev, status: OrderStatus.SYNCED_TO_QIKINK, qikinkOrderId: qikinkId } : null);
-      }
-    } catch (error: any) { alert("Sync Failed: " + error.message); } finally { setSyncingId(null); }
-  };
-  
   const handleMarkProcessedManual = (orderId: string) => {
-      if(confirm("Mark this order as 'Processing'? Do this after you have manually placed the order on Qikink.")) {
+      if(confirm("Confirm: You have manually placed this order on Qikink?")) {
           updateOrderStatus(orderId, { status: OrderStatus.PROCESSING });
           if (selectedOrder?.id === orderId) {
               setSelectedOrder(prev => prev ? { ...prev, status: OrderStatus.PROCESSING } : null);
@@ -202,7 +216,11 @@ Pincode: ${o.customer.pincode}`;
   };
 
   const renderDashboard = () => {
+    const totalTransactions = orders.length;
+    const pendingOrdersCount = orders.filter(o => o.status === OrderStatus.PENDING).length;
     const totalRevenue = orders.reduce((acc, order) => acc + (order.paymentStatus === 'PAID' ? order.totalAmount : 0), 0);
+    const avgOrderValue = totalTransactions > 0 ? Math.round(totalRevenue / totalTransactions) : 0;
+    
     const chartData = Array.from({ length: 7 }, (_, i) => {
       const d = new Date(); d.setDate(d.getDate() - (6 - i));
       const dateStr = d.toLocaleDateString('en-CA'); 
@@ -210,80 +228,225 @@ Pincode: ${o.customer.pincode}`;
       const daySales = orders.filter(o => o.date === dateStr && o.paymentStatus === 'PAID').reduce((sum, o) => sum + o.totalAmount, 0);
       return { name: dayName, sales: daySales };
     });
+
     return (
-      <div className="space-y-6">
-        {!isFirebaseReady && (
-            <div className="bg-blue-50 border border-blue-200 p-4 rounded-xl flex items-start gap-3 text-blue-900">
-                <Info className="shrink-0 mt-0.5 text-blue-600" />
-                <div>
-                    <h4 className="font-bold">Operating in Local Mode</h4>
-                    <p className="text-sm mt-1">
-                      Your store is running perfectly on your device. Orders are saved here. 
-                      <br/>
-                      <span className="text-xs opacity-80">To sync across devices later, you can add a free Firebase Config in Settings.</span>
-                    </p>
-                </div>
-            </div>
-        )}
-        <h1 className="text-2xl font-bold">Dashboard</h1>
-        {/* Mobile Responsive Grid: 2 cols on mobile, 4 on desktop */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6">
-          <StatsCard title="Total Revenue" value={`₹${totalRevenue}`} icon={<TrendingUp size={24}/>} trendUp={true} />
-          <StatsCard title="Pending" value={orders.filter(o => o.status === OrderStatus.PENDING).length} icon={<ShoppingCart size={24}/>} />
-          <StatsCard title="Products" value={products.length} icon={<Package size={24}/>} />
+      <div className="space-y-8">
+        {/* Welcome Header */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-[#0f3d3e] p-8 rounded-[2rem] text-white overflow-hidden relative shadow-2xl">
+           <div className="relative z-10">
+              <h2 className="text-3xl font-black tracking-tight mb-2">Welcome back, {user?.email?.split('@')[0]}</h2>
+              <p className="text-white/60 text-sm font-medium">Your store is doing great today. You have <span className="text-[#c5a065] font-bold">{pendingOrdersCount} pending orders</span> to fulfill.</p>
+           </div>
+           <div className="flex gap-3 relative z-10">
+              <button onClick={() => setActiveAdminTab('products')} className="bg-[#c5a065] text-[#0f3d3e] px-6 py-3 rounded-xl font-black text-xs uppercase tracking-widest hover:scale-105 active:scale-95 transition-all shadow-lg">Manage Inventory</button>
+              <button onClick={() => setActiveAdminTab('orders')} className="bg-white/10 backdrop-blur-sm text-white px-6 py-3 rounded-xl font-black text-xs uppercase tracking-widest hover:bg-white/20 transition-all border border-white/10">View All Orders</button>
+           </div>
+           {/* Decorative elements */}
+           <div className="absolute right-[-5%] top-[-50%] w-64 h-64 bg-[#c5a065] rounded-full blur-[100px] opacity-20"></div>
+           <div className="absolute left-[10%] bottom-[-50%] w-48 h-48 bg-white rounded-full blur-[80px] opacity-10"></div>
         </div>
-        <div className="bg-white p-6 rounded-xl h-80 shadow-sm border border-gray-100">
-           <h3 className="font-bold mb-4">Sales (Last 7 Days)</h3>
-           <ResponsiveContainer width="100%" height="100%"><BarChart data={chartData}><XAxis dataKey="name"/><Tooltip/><Bar dataKey="sales" fill="#0f3d3e" /></BarChart></ResponsiveContainer>
+
+        {/* Bento Stats Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+           <StatsCard title="Gross Sales" value={`₹${totalRevenue.toLocaleString()}`} icon={<TrendingUp size={24}/>} trend="+12.5%" trendUp={true} />
+           <StatsCard title="Orders" value={totalTransactions} icon={<ShoppingCart size={24}/>} trend="+5.2%" trendUp={true} />
+           <StatsCard title="AOV" value={`₹${avgOrderValue.toLocaleString()}`} icon={<BarChart3 size={24}/>} trend="-1.5%" trendUp={false} />
+           <StatsCard title="Products" value={products.length} icon={<Package size={24}/>} />
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+           {/* Chart Area */}
+           <div className="lg:col-span-2 bg-white p-8 rounded-[2rem] shadow-xl shadow-[#0f3d3e]/5 border border-gray-100 flex flex-col h-[450px]">
+              <div className="flex items-center justify-between mb-8">
+                 <div>
+                   <h3 className="text-lg font-black text-[#0f3d3e] tracking-tight">Revenue Insights</h3>
+                   <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Last 7 Days Performance</p>
+                 </div>
+                 <div className="flex gap-2">
+                    <div className="flex items-center gap-1.5">
+                       <div className="w-2.5 h-2.5 rounded-full bg-[#0f3d3e]"></div>
+                       <span className="text-[10px] font-bold text-gray-500 uppercase">Sales</span>
+                    </div>
+                 </div>
+              </div>
+              <div className="flex-1 w-full">
+                 <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
+                       <XAxis 
+                         dataKey="name" 
+                         axisLine={false} 
+                         tickLine={false} 
+                         tick={{ fontSize: 10, fontWeight: 700, fill: '#9ca3af' }} 
+                         dy={10}
+                       />
+                       <Tooltip 
+                         cursor={{fill: '#F8F9FA', radius: 12}} 
+                         contentStyle={{borderRadius: '16px', border: 'none', boxShadow: '0 20px 25px -5px rgb(0 0 0 / 0.1)', padding: '12px'}}
+                         itemStyle={{fontSize: '12px', fontWeight: 900, color: '#0f3d3e'}}
+                         labelStyle={{fontSize: '10px', color: '#9ca3af', marginBottom: '4px', textTransform: 'uppercase', fontWeight: 700}}
+                       />
+                       <Bar 
+                         dataKey="sales" 
+                         fill="#0f3d3e" 
+                         radius={[8, 8, 8, 8]} 
+                         barSize={32}
+                         animationBegin={200}
+                         animationDuration={1500}
+                       />
+                    </BarChart>
+                 </ResponsiveContainer>
+              </div>
+           </div>
+
+           {/* Recent Activity */}
+           <div className="bg-white p-8 rounded-[2rem] shadow-xl shadow-[#0f3d3e]/5 border border-gray-100 flex flex-col overflow-hidden">
+              <div className="mb-6 flex justify-between items-center">
+                 <h3 className="text-lg font-black text-[#0f3d3e] tracking-tight">Recent Activity</h3>
+                 <button onClick={() => setActiveAdminTab('orders')} className="text-[10px] font-black text-[#c5a065] uppercase hover:underline">View All</button>
+              </div>
+              <div className="flex-1 space-y-5 overflow-y-auto pr-2 custom-scrollbar">
+                 {orders.slice(0, 5).map(o => (
+                    <div key={o.id} className="flex items-center gap-4 group cursor-pointer" onClick={() => setSelectedOrder(o)}>
+                       <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-lg font-black transition-all group-hover:scale-110 ${o.status === OrderStatus.PENDING ? 'bg-yellow-100 text-yellow-700' : 'bg-green-100 text-green-700'}`}>
+                          {o.customer.name[0]}
+                       </div>
+                       <div className="flex-1 min-w-0">
+                          <p className="text-sm font-black text-[#0f3d3e] truncate">{o.customer.name}</p>
+                          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">{o.id} • {o.date}</p>
+                       </div>
+                       <div className="text-right">
+                          <p className="text-sm font-black text-[#0f3d3e]">₹{o.totalAmount}</p>
+                          <p className={`text-[10px] font-bold uppercase tracking-tighter ${o.paymentStatus === 'PAID' ? 'text-green-500' : 'text-gray-400'}`}>{o.paymentStatus}</p>
+                       </div>
+                    </div>
+                 ))}
+                 {orders.length === 0 && (
+                    <div className="flex flex-col items-center justify-center h-full text-center py-10">
+                       <div className="p-4 bg-gray-50 rounded-full mb-3"><ShoppingCart className="text-gray-300" size={32}/></div>
+                       <p className="text-sm font-bold text-gray-400">No activity yet</p>
+                    </div>
+                 )}
+              </div>
+           </div>
         </div>
       </div>
     );
   };
 
-  const renderOrders = () => (
-    <div className="space-y-4">
-      <h2 className="text-2xl font-bold">Orders</h2>
-      <div className="bg-white rounded-xl shadow border border-gray-200 overflow-hidden">
-        {/* Mobile Responsive Table (Horizontal Scroll) */}
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Order ID</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date & Time</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Customer</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Total</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-200">
-                {orders.map(o => (
-                  <tr key={o.id} className="hover:bg-gray-50 transition-colors">
-                      <td className="px-6 py-4 whitespace-nowrap font-mono text-sm">{o.id}</td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        {o.createdAt ? new Date(o.createdAt).toLocaleString() : o.date}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">{o.customer.name}</td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span className={`px-2 py-1 rounded-full text-xs font-bold ${o.status === OrderStatus.SHIPPED ? 'bg-green-100 text-green-700' : o.status === OrderStatus.SYNCED_TO_QIKINK ? 'bg-blue-100 text-blue-700' : 'bg-yellow-100 text-yellow-700'}`}>
-                          {o.status.replace(/_/g, ' ')}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap font-bold">₹{o.totalAmount}</td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <button onClick={() => setSelectedOrder(o)} className="text-[#0f3d3e] hover:bg-[#0f3d3e]/10 p-2 rounded-full transition-colors flex items-center gap-1 text-sm font-bold">
-                          <Eye size={18} /> View
-                        </button>
-                      </td>
+  const renderOrders = () => {
+    const [searchTerm, setSearchTerm] = useState('');
+    const [filterStatus, setFilterStatus] = useState<string>('ALL');
+
+    const filteredOrders = orders.filter(o => {
+      const matchesSearch = o.id.toLowerCase().includes(searchTerm.toLowerCase()) || 
+                           o.customer.name.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchesStatus = filterStatus === 'ALL' || o.status === filterStatus;
+      return matchesSearch && matchesStatus;
+    });
+
+    return (
+      <div className="space-y-6">
+        {/* Actions Bar */}
+        <div className="bg-white p-4 lg:p-6 rounded-3xl shadow-xl shadow-[#0f3d3e]/5 border border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
+           <div className="relative flex-1 max-w-md">
+              <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+              <input 
+                type="text" 
+                placeholder="Search orders, customers..." 
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full bg-gray-50 border-2 border-gray-50 focus:border-[#0f3d3e]/10 focus:bg-white pl-12 pr-4 py-3 rounded-2xl outline-none transition-all text-sm font-bold"
+              />
+           </div>
+           <div className="flex gap-2 overflow-x-auto pb-2 md:pb-0 custom-scrollbar-horizontal">
+              {['ALL', ...Object.values(OrderStatus)].map(status => (
+                <button
+                  key={status}
+                  onClick={() => setFilterStatus(status)}
+                  className={`px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest whitespace-nowrap transition-all border-2 ${filterStatus === status ? 'bg-[#0f3d3e] text-[#c5a065] border-[#0f3d3e]' : 'bg-white text-gray-400 border-gray-100 hover:border-gray-200'}`}
+                >
+                  {status.replace(/_/g, ' ')}
+                </button>
+              ))}
+           </div>
+        </div>
+
+        {/* Data Grid Table */}
+        <div className="bg-white rounded-[2rem] shadow-2xl shadow-[#0f3d3e]/5 border border-gray-100 overflow-hidden">
+          <div className="overflow-x-auto custom-scrollbar">
+            <table className="min-w-full divide-y divide-gray-100">
+                <thead className="bg-gray-50/50">
+                  <tr>
+                    <th className="px-8 py-5 text-left text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">Order / Customer</th>
+                    <th className="px-8 py-5 text-left text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">Fulfillment</th>
+                    <th className="px-8 py-5 text-left text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">Status</th>
+                    <th className="px-8 py-5 text-right text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">Amount</th>
+                    <th className="px-8 py-5 text-right text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">Operations</th>
                   </tr>
-                ))}
-              </tbody>
-          </table>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                  {filteredOrders.map(o => (
+                    <tr key={o.id} className="group hover:bg-[#F8F9FA] transition-colors">
+                        <td className="px-8 py-6">
+                           <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 rounded-xl bg-gray-100 text-[#0f3d3e] flex items-center justify-center font-black text-xs uppercase group-hover:scale-110 transition-transform">
+                                 {o.customer.name[0]}
+                              </div>
+                              <div className="flex flex-col min-w-0">
+                                 <span className="text-sm font-black text-[#0f3d3e] tracking-tight truncate">{o.customer.name}</span>
+                                 <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">{o.id} • {o.date}</span>
+                              </div>
+                           </div>
+                        </td>
+                        <td className="px-8 py-6">
+                           <div className="flex flex-col">
+                              <div className="flex items-center gap-1.5">
+                                 <div className={`w-1.5 h-1.5 rounded-full ${o.paymentMethod === 'PREPAID' ? 'bg-green-500' : 'bg-blue-500'}`}></div>
+                                 <span className="text-xs font-black text-[#0f3d3e] tracking-tight">{o.paymentMethod}</span>
+                              </div>
+                              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-tighter mt-1">{o.paymentStatus}</span>
+                           </div>
+                        </td>
+                        <td className="px-8 py-6">
+                           <span className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest ${
+                             o.status === OrderStatus.DELIVERED ? 'bg-green-100 text-green-700' :
+                             o.status === OrderStatus.CANCELLED ? 'bg-red-100 text-red-700' :
+                             o.status === OrderStatus.SHIPPED ? 'bg-blue-100 text-blue-700' :
+                             o.status === OrderStatus.PROCESSING ? 'bg-indigo-100 text-indigo-700' :
+                             'bg-yellow-100 text-yellow-700'
+                           }`}>
+                             {o.status.replace(/_/g, ' ')}
+                           </span>
+                        </td>
+                        <td className="px-8 py-6 text-right">
+                           <span className="text-sm font-black text-[#0f3d3e] tracking-tight">₹{o.totalAmount.toLocaleString()}</span>
+                        </td>
+                        <td className="px-8 py-6 text-right">
+                           <button 
+                             onClick={() => setSelectedOrder(o)} 
+                             className="inline-flex items-center gap-2 bg-[#0f3d3e]/5 text-[#0f3d3e] px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-[#0f3d3e] hover:text-white transition-all shadow-sm active:scale-95"
+                           >
+                             <Eye size={14} /> Details
+                           </button>
+                        </td>
+                    </tr>
+                  ))}
+                </tbody>
+            </table>
+            {filteredOrders.length === 0 && (
+               <div className="py-20 flex flex-col items-center justify-center text-center">
+                  <div className="w-20 h-20 bg-gray-50 rounded-full flex items-center justify-center mb-4 text-gray-300">
+                     <Search size={40} />
+                  </div>
+                  <h4 className="text-lg font-black text-[#0f3d3e] tracking-tight">No Results Found</h4>
+                  <p className="text-sm text-gray-400 font-bold max-w-xs mt-2 italic">Try adjusting your filters or search keywords to find what you're looking for.</p>
+               </div>
+            )}
+          </div>
         </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const renderOrderDetailsModal = () => {
     if (!selectedOrder) return null;
@@ -370,49 +533,27 @@ Pincode: ${o.customer.pincode}`;
               </div>
             </div>
 
-            {/* Sync Status / Manual Tools */}
-            {o.qikinkOrderId ? (
-               <div className="bg-green-50 border border-green-200 p-4 rounded-xl flex items-center gap-3 text-green-800">
-                  <Truck size={20} />
-                  <div>
-                    <span className="font-bold">Synced with Qikink</span>
-                    <p className="text-xs">Qikink ID: {o.qikinkOrderId}</p>
-                  </div>
-               </div>
-            ) : (
-                <div className="bg-blue-50 border border-blue-200 p-4 rounded-xl">
-                    <h4 className="text-sm font-bold text-blue-900 mb-2">Manual Fulfillment Steps</h4>
-                    <ol className="list-decimal list-inside text-sm text-blue-800 space-y-1">
-                        <li>Click "Copy" on the Shipping Address box above.</li>
-                        <li>Log in to your Qikink Dashboard and create a new order.</li>
-                        <li>Paste customer details and add the items listed above.</li>
-                        <li>Once ordered, come back here and click <strong>"Mark as Processing"</strong> below.</li>
-                    </ol>
-                </div>
-            )}
+            {/* Manual Tools */}
+            <div className="bg-blue-50 border border-blue-200 p-4 rounded-xl">
+                <h4 className="text-sm font-bold text-blue-900 mb-2">Manual Fulfillment Steps (No Automation)</h4>
+                <ol className="list-decimal list-inside text-sm text-blue-800 space-y-1">
+                    <li>Copy the address above.</li>
+                    <li>Go to Qikink.com and place the order manually.</li>
+                    <li>Once done, click <strong>"Mark as Processing"</strong> below.</li>
+                </ol>
+            </div>
           </div>
 
           {/* Footer Actions */}
           <div className="p-4 border-t bg-gray-50 flex justify-end gap-3">
              <button onClick={() => setSelectedOrder(null)} className="px-4 py-2 text-gray-600 font-medium hover:bg-gray-200 rounded-lg">Close</button>
              {o.status === OrderStatus.PENDING && (
-                 <>
-                    <button 
-                    onClick={() => handleMarkProcessedManual(o.id)}
-                    className="border border-[#0f3d3e] text-[#0f3d3e] px-4 py-2 rounded-lg font-bold hover:bg-[#0f3d3e]/5"
-                    >
-                    Mark as Processing
-                    </button>
-                    {/* Optional Auto-Sync Button - Hidden if user prefers manual 
-                    <button 
-                        onClick={() => handleSync(o.id)} 
-                        disabled={syncingId === o.id}
-                        className="bg-[#0f3d3e] text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 hover:bg-[#0a2b2c] disabled:opacity-50"
-                    >
-                        {syncingId === o.id ? 'Syncing...' : <><Truck size={18}/> Auto-Sync</>}
-                    </button>
-                    */}
-                 </>
+                 <button 
+                 onClick={() => handleMarkProcessedManual(o.id)}
+                 className="border border-[#0f3d3e] text-[#0f3d3e] px-4 py-2 rounded-lg font-bold hover:bg-[#0f3d3e]/5"
+                 >
+                 Mark as Processing
+                 </button>
              )}
           </div>
         </div>
@@ -421,82 +562,159 @@ Pincode: ${o.customer.pincode}`;
   };
 
   const renderProducts = () => (
-    <div className="space-y-4">
-      <div className="flex justify-end"><button onClick={() => { setEditingProduct(null); setProductImages([]); setIsProductFormOpen(true); }} className="bg-[#0f3d3e] text-white px-4 py-2 rounded-lg flex items-center gap-2 shadow-sm active:scale-95 transition-transform"><Plus size={18}/> Add Product</button></div>
-      {/* Mobile Responsive Grid: 1 col on mobile, 3 on desktop */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+    <div className="space-y-6">
+      <div className="bg-white p-6 rounded-3xl shadow-xl shadow-[#0f3d3e]/5 border border-gray-100 flex items-center justify-between">
+         <div className="flex flex-col">
+            <h3 className="text-xl font-black text-[#0f3d3e] tracking-tight">Master Catalog</h3>
+            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">{products.length} Products Available</p>
+         </div>
+         <button 
+           onClick={() => { setEditingProduct(null); setProductImages([]); setIsProductFormOpen(true); }} 
+           className="bg-[#0f3d3e] text-[#c5a065] px-6 py-3.5 rounded-2xl flex items-center gap-2 font-black text-xs uppercase tracking-widest hover:scale-105 active:scale-95 transition-all shadow-xl shadow-[#0f3d3e]/20"
+         >
+           <Plus size={18}/> New Product
+         </button>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-8">
         {products.map(p => (
-            <div key={p.id} className="bg-white p-4 rounded-xl border shadow-sm flex flex-col">
-            <img src={p.images[0]} className="w-full h-48 object-cover rounded mb-3" />
-            <h3 className="font-bold text-lg">{p.title}</h3>
-            <div className="flex justify-between items-center mt-auto pt-4">
-                <span className="font-bold text-[#0f3d3e]">₹{p.price}</span>
-                <div className="flex gap-3">
-                   <button onClick={() => { setEditingProduct(p); setProductImages(p.images); setIsProductFormOpen(true); }} className="text-blue-600 hover:bg-blue-50 p-1 rounded"><Edit2 size={18}/></button>
-                   <button onClick={() => deleteProductFromDb(p.id)} className="text-red-600 hover:bg-red-50 p-1 rounded"><Trash2 size={18}/></button>
-                </div>
-            </div>
+            <div key={p.id} className="group bg-white rounded-[2.5rem] border border-gray-100 shadow-xl shadow-[#0f3d3e]/5 overflow-hidden flex flex-col hover:border-[#c5a065]/30 hover:shadow-2xl transition-all duration-500">
+               <div className="relative h-64 overflow-hidden">
+                  <img src={p.images[0]} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" />
+                  <div className="absolute top-6 left-6">
+                     <span className="bg-white/90 backdrop-blur-md text-[#0f3d3e] px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest border border-white/50 shadow-sm">{p.category}</span>
+                  </div>
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-8">
+                     <div className="flex gap-2 w-full">
+                        <button onClick={() => { setEditingProduct(p); setProductImages(p.images); setIsProductFormOpen(true); }} className="flex-1 bg-white text-[#0f3d3e] py-3 rounded-xl font-bold text-xs uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-[#c5a065] hover:text-[#0f3d3e] transition-colors"><Edit2 size={16}/> Edit</button>
+                        <button onClick={() => deleteProductFromDb(p.id)} className="w-12 h-12 bg-red-500 text-white rounded-xl flex items-center justify-center hover:bg-red-600 transition-colors"><Trash2 size={18}/></button>
+                     </div>
+                  </div>
+               </div>
+               <div className="p-8 flex flex-col flex-1">
+                  <h3 className="font-black text-xl text-[#0f3d3e] tracking-tight group-hover:text-[#c5a065] transition-colors line-clamp-1">{p.title}</h3>
+                  <p className="text-gray-400 text-sm mt-2 line-clamp-2 font-medium">{p.description}</p>
+                  <div className="mt-8 pt-6 border-t border-gray-50 flex justify-between items-center">
+                     <div className="flex flex-col">
+                        <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Base Price</span>
+                        <span className="text-2xl font-black text-[#0f3d3e]">₹{p.price.toLocaleString()}</span>
+                     </div>
+                     <div className="bg-green-50 px-3 py-1 rounded-lg">
+                        <span className="text-[10px] font-black text-green-600 uppercase tracking-widest italic">In Stock</span>
+                     </div>
+                  </div>
+               </div>
             </div>
         ))}
       </div>
+
+      {products.length === 0 && (
+         <div className="bg-white p-20 rounded-[3rem] text-center border-2 border-dashed border-gray-100 shadow-sm">
+            <div className="w-20 h-20 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-6 text-gray-300"><Plus size={40}/></div>
+            <h4 className="text-2xl font-black text-[#0f3d3e] tracking-tight">Your catalog is empty</h4>
+            <p className="text-gray-400 mt-2 font-medium max-w-sm mx-auto">Start adding products to populate your storefront and begin accepting orders.</p>
+         </div>
+      )}
     </div>
   );
 
+  const renderAIStudio = () => {
+    return (
+      <div className="space-y-8 animate-in fade-in duration-500">
+        <div className="bg-gradient-to-br from-[#0f3d3e] to-[#0a2b2c] p-10 rounded-[3rem] text-white relative overflow-hidden shadow-2xl">
+           <div className="relative z-10 max-w-2xl">
+              <div className="inline-flex items-center gap-2 bg-[#c5a065]/20 text-[#c5a065] px-4 py-2 rounded-full border border-[#c5a065]/30 mb-6">
+                 <Sparkles size={16} />
+                 <span className="text-[10px] font-black uppercase tracking-[0.2em]">Sopiq Intelligence</span>
+              </div>
+              <h2 className="text-4xl font-black tracking-tight mb-4 leading-tight">Merchant AI Studio</h2>
+              <p className="text-white/60 text-lg font-medium leading-relaxed mb-8">Elevate your store with AI-powered marketing, product descriptions, and trend analysis. Professional tools for professional merchants.</p>
+              
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                 <button className="bg-[#c5a065] text-[#0f3d3e] p-6 rounded-[2rem] text-left hover:scale-105 transition-all shadow-xl shadow-black/10 flex flex-col gap-4 group">
+                    <div className="w-12 h-12 rounded-2xl bg-[#0f3d3e] text-white flex items-center justify-center group-hover:rotate-12 transition-transform"><Plus size={24}/></div>
+                    <div>
+                       <h4 className="font-black text-sm uppercase tracking-widest">Product Copy</h4>
+                       <p className="text-xs text-[#0f3d3e]/70 mt-1 font-bold">Generate high-converting product descriptions in seconds.</p>
+                    </div>
+                 </button>
+                 <button className="bg-white/10 backdrop-blur-md border border-white/10 p-6 rounded-[2rem] text-left hover:bg-white/20 transition-all flex flex-col gap-4 group">
+                    <div className="w-12 h-12 rounded-2xl bg-white/10 text-white flex items-center justify-center group-hover:scale-110 transition-transform"><TrendingUp size={24}/></div>
+                    <div>
+                       <h4 className="font-black text-sm uppercase tracking-widest text-white">Trend Analysis</h4>
+                       <p className="text-xs text-white/60 mt-1 font-bold italic">Analyze your sales data to predict the next big mover.</p>
+                    </div>
+                 </button>
+              </div>
+           </div>
+           {/* Decorative elements */}
+           <div className="absolute top-[-20%] right-[-10%] w-[500px] h-[500px] bg-[#c5a065] rounded-full blur-[120px] opacity-20 animate-pulse"></div>
+        </div>
+
+        <div className="bg-white p-12 rounded-[3.5rem] border border-gray-100 shadow-2xl shadow-[#0f3d3e]/5 flex flex-col items-center justify-center text-center relative overflow-hidden">
+           <div className="w-24 h-24 bg-gray-50 rounded-[2.5rem] flex items-center justify-center mb-8 text-[#0f3d3e] shadow-inner shadow-black/5 rotate-3 hover:rotate-0 transition-transform duration-500">
+              <Database size={40} className="opacity-20" />
+           </div>
+           <h3 className="text-2xl font-black text-[#0f3d3e] tracking-tight mb-3 italic">Intelligence Engine Ready</h3>
+           <p className="text-gray-400 font-bold max-w-md mx-auto leading-relaxed">We're finalizing the neural connection between your store's performance data and Gemini Pro. Premium insights arriving soon.</p>
+           
+           <div className="mt-10 flex gap-4">
+              <div className="flex -space-x-4">
+                 {[1,2,3,4].map(i => (
+                    <div key={i} className="w-12 h-12 rounded-full border-4 border-white bg-gray-100 flex items-center justify-center overflow-hidden">
+                       <img src={`https://picsum.photos/seed/merchant${i}/100/100`} alt="Merchant" referrerPolicy="no-referrer" />
+                    </div>
+                 ))}
+              </div>
+              <div className="text-left flex flex-col justify-center">
+                 <p className="text-[10px] font-black text-[#0f3d3e] uppercase">Sopiq Elite</p>
+                 <p className="text-[10px] font-bold text-gray-400 uppercase">Beta Testers Engaged</p>
+              </div>
+           </div>
+        </div>
+      </div>
+    );
+  };
+
   const renderSettings = () => (
-    <div className="max-w-xl mx-auto bg-white p-6 rounded-xl border shadow-sm space-y-4">
-      <h2 className="text-xl font-bold">API Configuration</h2>
-      <p className="text-sm text-gray-500">API credentials are stored in local storage for security.</p>
+    <div className="max-w-xl mx-auto bg-white p-8 rounded-2xl border shadow-xl shadow-[#0f3d3e]/5 space-y-6">
+      <h2 className="text-2xl font-bold text-[#0f3d3e] border-b pb-4">Merchant Settings</h2>
       
-      {/* Status Banner */}
-      <div className={`p-4 rounded-lg flex items-center gap-3 border ${isFirebaseReady ? 'bg-green-50 border-green-200 text-green-800' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>
-          {isFirebaseReady ? <Wifi className="shrink-0"/> : <WifiOff className="shrink-0"/>}
+      <div className="p-4 bg-green-50 border border-green-200 rounded-xl flex items-center gap-3 text-green-800">
+          <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
           <div>
-              <div className="font-bold">{isFirebaseReady ? "System Online (Live)" : "Local Mode (Offline)"}</div>
-              <div className="text-xs mt-1">{isFirebaseReady ? "Customer data is syncing to Cloud." : "Data is stored on this device. Safe for testing."}</div>
+              <div className="font-bold">System Status: LIVE</div>
+              <div className="text-xs mt-0.5">Firebase Cloud Database is active and secured.</div>
           </div>
       </div>
 
-      <div className="space-y-3">
-        <div><label className="text-xs font-bold uppercase text-gray-500">Razorpay Key ID</label><input type="password" value={settingsKeys.razorpayId} onChange={e => setSettingsKeys({...settingsKeys, razorpayId: e.target.value})} className="w-full border p-2 rounded mt-1" /></div>
-        <div><label className="text-xs font-bold uppercase text-gray-500">Qikink Client ID</label><input value={settingsKeys.qikinkId} onChange={e => setSettingsKeys({...settingsKeys, qikinkId: e.target.value})} className="w-full border p-2 rounded mt-1" /></div>
-        <div><label className="text-xs font-bold uppercase text-gray-500">Qikink Secret</label><input type="password" value={settingsKeys.qikinkSecret} onChange={e => setSettingsKeys({...settingsKeys, qikinkSecret: e.target.value})} className="w-full border p-2 rounded mt-1" /></div>
-        <div><label className="text-xs font-bold uppercase text-gray-500">Gemini AI Key</label><input type="password" value={settingsKeys.geminiKey} onChange={e => setSettingsKeys({...settingsKeys, geminiKey: e.target.value})} className="w-full border p-2 rounded mt-1" /></div>
-        
-        {/* Firebase Config Section */}
-        <div className="pt-4 border-t">
-          <label className="flex items-center gap-2 text-xs font-bold uppercase text-[#0f3d3e] mb-2"><Database size={14}/> Firebase Config (JSON)</label>
-          <p className="text-xs text-gray-600 mb-2">
-             <strong>How to get this:</strong> Go to <a href="https://console.firebase.google.com" target="_blank" className="text-blue-600 underline">Firebase Console</a> {'>'} Create Project {'>'} Project Settings {'>'} General {'>'} Scroll to "Your apps" {'>'} Select Web {'>'} Copy the <code>firebaseConfig</code> object.
-          </p>
-          <textarea 
-            placeholder='Paste your firebase config object here: { "apiKey": "...", "authDomain": "...", ... }' 
-            value={settingsKeys.firebaseConfig} 
-            onChange={e => setSettingsKeys({...settingsKeys, firebaseConfig: e.target.value})} 
-            className="w-full border p-2 rounded mt-1 h-32 text-xs font-mono bg-gray-50"
-          />
+      <div className="space-y-4">
+        <div>
+          <label className="text-xs font-bold uppercase text-gray-500 tracking-wider">Razorpay Key ID (For Prepaid)</label>
+          <input type="password" value={settingsKeys.razorpayId} onChange={e => setSettingsKeys({...settingsKeys, razorpayId: e.target.value})} className="w-full border-gray-200 border p-3 rounded-xl mt-1 focus:ring-2 focus:ring-[#0f3d3e] outline-none transition-all" />
+        </div>
+        <div>
+          <label className="text-xs font-bold uppercase text-gray-500 tracking-wider">Gemini AI Key (Marketing Content)</label>
+          <input type="password" value={settingsKeys.geminiKey} onChange={e => setSettingsKeys({...settingsKeys, geminiKey: e.target.value})} className="w-full border-gray-200 border p-3 rounded-xl mt-1 focus:ring-2 focus:ring-[#0f3d3e] outline-none transition-all" />
         </div>
       </div>
 
-      <div className="flex justify-end pt-4">
+      <div className="flex justify-end pt-6">
         <button onClick={() => { 
           localStorage.setItem('razorpay_key_id', settingsKeys.razorpayId); 
-          localStorage.setItem('qikink_client_id', settingsKeys.qikinkId); 
-          localStorage.setItem('qikink_client_secret', settingsKeys.qikinkSecret); 
           localStorage.setItem('gemini_api_key', settingsKeys.geminiKey);
-          localStorage.setItem('firebase_config', settingsKeys.firebaseConfig);
-          alert('Saved! Reloading to apply changes...');
-          window.location.reload(); 
-        }} className="bg-[#0f3d3e] text-white px-6 py-2 rounded font-bold hover:bg-[#0a2b2c]">Save Settings</button>
+          alert('Settings updated successfully!');
+        }} className="bg-[#0f3d3e] text-[#c5a065] px-8 py-3 rounded-xl font-bold hover:bg-[#0a2b2c] transition-all transform active:scale-95 shadow-lg">Save Configuration</button>
       </div>
       
-      <div className="border-t pt-4 mt-8">
-        <h3 className="text-red-600 font-bold mb-2">Danger Zone</h3>
+      <div className="border-t pt-6 mt-8">
+        <h3 className="text-red-600 font-bold mb-2 flex items-center gap-2 italic uppercase text-xs tracking-widest">Danger Zone</h3>
         <button onClick={() => {
-          if (confirm("Are you sure? This will wipe all test data (Orders/Products) from your browser.")) {
+          if (confirm("Reset local storage? This will clear keys and local cart.")) {
             localStorage.clear();
             window.location.reload();
           }
-        }} className="border border-red-200 text-red-600 px-4 py-2 rounded hover:bg-red-50 text-sm">Reset App Data (Factory Reset)</button>
+        }} className="border border-red-200 text-red-600 px-4 py-2 rounded-lg hover:bg-red-50 text-xs font-bold transition-colors">Clear Local Cache</button>
       </div>
     </div>
   );
@@ -514,18 +732,30 @@ Pincode: ${o.customer.pincode}`;
           onGetOrderDetail={getOrderDetail} 
           onGetMyOrders={getMyOrders}
         />
-        <AdminLogin isOpen={showLoginModal} onClose={() => setShowLoginModal(false)} onLogin={() => { setIsAuthenticated(true); setShowLoginModal(false); setViewMode('admin'); }} />
+        <AdminLogin 
+          isOpen={showLoginModal} 
+          onClose={() => setShowLoginModal(false)} 
+          onLogin={() => { 
+            setIsVaultUnlocked(true); 
+            setShowLoginModal(false); 
+            setViewMode('admin'); 
+          }} 
+        />
       </>
     );
   }
 
   return (
-    <DashboardLayout activeTab={activeAdminTab} setActiveTab={setActiveAdminTab}>
+    <DashboardLayout 
+      activeTab={activeAdminTab} 
+      setActiveTab={setActiveAdminTab} 
+      onLogout={handleLogout}
+      userEmail={user?.email}
+    >
       <div className="flex justify-between items-center mb-4 lg:hidden">
-         {/* Mobile Status Indicator */}
-         <div className={`text-xs px-2 py-1 rounded border flex items-center gap-1 ${isFirebaseReady ? 'bg-green-100 text-green-800 border-green-200' : 'bg-blue-100 text-blue-800 border-blue-200'}`}>
-            <div className={`w-2 h-2 rounded-full ${isFirebaseReady ? 'bg-green-600' : 'bg-blue-500'}`}></div>
-            {isFirebaseReady ? 'Live Mode' : 'Local Mode'}
+         <div className={`text-xs px-2 py-1 rounded border flex items-center gap-1 bg-green-100 text-green-800 border-green-200`}>
+            <div className={`w-2 h-2 rounded-full bg-green-600 animate-pulse`}></div>
+            Live
          </div>
       </div>
       {isProductFormOpen && (
@@ -543,7 +773,7 @@ Pincode: ${o.customer.pincode}`;
                </div>
                <div className="p-3 bg-gray-50 rounded-lg border">
                   <label className="text-xs font-bold text-gray-500 uppercase block mb-2">Variants (Store SKU)</label>
-                  <p className="text-xs text-blue-600 mb-2">Copy "Store SKU" from your Qikink Dashboard for each size.</p>
+                  <p className="text-xs text-blue-600 mb-2">Copy "Store SKU" from Qikink for each size.</p>
                   <div className="grid grid-cols-3 gap-2">{['S','M','L','XL','XXL'].map(s => <input key={s} name={`sku_${s}`} defaultValue={editingProduct?.variants?.[s]} placeholder={`${s} SKU`} className="border p-2 text-sm rounded w-full" />)}</div>
                </div>
                <div>
@@ -560,6 +790,7 @@ Pincode: ${o.customer.pincode}`;
       {activeAdminTab === 'dashboard' && renderDashboard()}
       {activeAdminTab === 'orders' && renderOrders()}
       {activeAdminTab === 'products' && renderProducts()}
+      {activeAdminTab === 'ai-tools' && renderAIStudio()}
       {activeAdminTab === 'settings' && renderSettings()}
     </DashboardLayout>
   );

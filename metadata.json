@@ -1,5 +1,6 @@
 {
-  "name": "PODFlow - Free Qikink Automation",
-  "description": "A custom order management dashboard designed for Print-on-Demand businesses. It helps automate order processing for Qikink, manage products, and uses Gemini AI to generate product marketing content, eliminating the need for expensive monthly platforms.",
-  "requestFramePermissions": []
+  "name": "SopiqStore - Premium Apparel",
+  "description": "A premium e-commerce storefront for custom apparel with a manual order management dashboard. Features real-time order tracking, secure checkout, and effortless admin fulfillment.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
 }
