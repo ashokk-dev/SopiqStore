@@ -30,7 +30,12 @@ const AdminLogin: React.FC<AdminLoginProps> = ({ isOpen, onClose, onLogin }) => 
         setError('Access Denied: You are not the authorized merchant.');
       }
     } catch (e: any) {
-      setError(e.message || 'Verification failed');
+      if (e.code === 'auth/unauthorized-domain') {
+        const currentDomain = window.location.hostname;
+        setError(`Domain Unauthorized: Please add "${currentDomain}" to your Authorized Domains in Firebase Console > Authentication > Settings.`);
+      } else {
+        setError(e.message || 'Verification failed');
+      }
     } finally {
       setLoading(false);
     }

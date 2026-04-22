@@ -17,6 +17,8 @@ interface StoreFrontProps {
   onNavigateToAdmin: () => void;
   onGetOrderDetail: (orderId: string) => Order | undefined;
   onGetMyOrders: () => Order[];
+  whatsappNumber?: string;
+  whatsappChannel?: string;
 }
 
 const BRAND = {
@@ -43,6 +45,36 @@ const HERO_IMAGES = [
 ];
 
 // --- Sub-Components (Memoized for Performance) ---
+
+const ProductCard = memo(({ product, onOpen }: { 
+  product: Product; 
+  onOpen: (p: Product) => void;
+}) => (
+  <div 
+    key={product.id} 
+    className="group bg-white rounded-xl shadow-sm hover:shadow-xl border border-gray-100 overflow-hidden cursor-pointer flex flex-col h-full" 
+    onClick={() => onOpen(product)}
+  >
+    <div className="aspect-square bg-gray-100 relative overflow-hidden">
+      <img 
+        src={product.images[0]} 
+        alt={product.title} 
+        loading="lazy"
+        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+      />
+      <div className="absolute top-2 right-2 bg-[#CC0C39] text-white text-[10px] font-bold px-2 py-1 rounded-sm animate-pulse">
+        20% OFF
+      </div>
+    </div>
+    <div className="p-3 flex flex-col flex-1">
+      <h3 className="text-sm font-bold text-gray-900 mb-1 line-clamp-2">{product.title}</h3>
+      <div className="flex items-baseline gap-2 mt-auto">
+        <span className="text-lg font-bold text-[#0f3d3e]">₹{product.price}</span>
+        <span className="text-xs text-gray-400 line-through">₹{Math.round(product.price * 1.2)}</span>
+      </div>
+    </div>
+  </div>
+));
 
 const InfoModal = memo(({ title, icon: Icon, onClose, children }: { title: string, icon: any, onClose: () => void, children?: React.ReactNode }) => (
   <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
@@ -149,18 +181,19 @@ const OrderSuccessModal = memo(({ onClose }: { onClose: () => void }) => {
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-[#0f3d3e]/90 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 text-center animate-in zoom-in-95 duration-300">
-        <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
-          <CheckCircle className="text-green-600 w-10 h-10 animate-in zoom-in duration-300 delay-150" />
+      <div className="relative bg-white rounded-2xl shadow-2xl max-w-sm w-full p-8 text-center animate-in zoom-in-95 duration-300">
+        <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
+          <CheckCircle className="text-green-600 w-12 h-12 animate-in zoom-in duration-300 delay-150" />
         </div>
-        <h2 className="text-2xl font-bold text-[#0f3d3e] mb-2">Order Confirmed!</h2>
-        <p className="text-gray-600 mb-6">Thank you for shopping with SopiqStore. Your order has been received and is being processed.</p>
+        <h2 className="text-2xl font-black text-[#0f3d3e] mb-2 uppercase tracking-tight">Order Confirmed!</h2>
+        <p className="text-sm font-bold text-green-700 bg-green-50 py-2 rounded-lg mb-4 italic">✅ Order placed successfully!</p>
+        <p className="text-gray-500 text-sm mb-8 leading-relaxed">Thank you for shopping with SopiqStore. You will receive real-time updates via <span className="font-bold text-gray-900">WhatsApp and Email</span> as your order moves to fulfillment.</p>
         
         <div className="space-y-3">
-          <button onClick={() => window.print()} className="w-full border border-gray-200 text-gray-700 py-3 rounded-xl font-bold hover:bg-gray-50 flex items-center justify-center gap-2">
+          <button onClick={() => window.print()} className="w-full border-2 border-gray-100 text-gray-900 py-3.5 rounded-xl font-bold hover:border-[#0f3d3e] flex items-center justify-center gap-2 transition-all">
             <Printer size={18} /> Download Invoice
           </button>
-          <button onClick={onClose} className={`w-full ${BRAND.primary} text-white py-3 rounded-xl font-bold hover:brightness-110`}>
+          <button onClick={onClose} className={`w-full ${BRAND.primary} text-[#c5a065] py-4 rounded-xl font-black uppercase tracking-widest hover:brightness-110 shadow-lg`}>
             Continue Shopping
           </button>
         </div>
@@ -168,6 +201,34 @@ const OrderSuccessModal = memo(({ onClose }: { onClose: () => void }) => {
     </div>
   );
 });
+
+const SizeGuideModal = memo(({ onClose }: { onClose: () => void }) => (
+  <InfoModal title="Size Chart (Inches)" icon={Clock} onClose={onClose}>
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm border-collapse">
+        <thead className="bg-[#0f3d3e] text-[#c5a065]">
+          <tr>
+            <th className="p-3 text-left border border-[#c5a065]/20">Size</th>
+            <th className="p-3 text-left border border-[#c5a065]/20">Chest</th>
+            <th className="p-3 text-left border border-[#c5a065]/20">Length</th>
+          </tr>
+        </thead>
+        <tbody className="bg-white">
+          {[['S','38','26'],['M','40','27'],['L','42','28'],['XL','44','29'],['XXL','46','30']].map(([s,c,l]) => (
+            <tr key={s} className="border-b">
+              <td className="p-3 font-bold border">{s}</td>
+              <td className="p-3 border">{c}"</td>
+              <td className="p-3 border">{l}"</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <div className="mt-6 p-4 bg-blue-50 rounded-xl text-blue-800 text-xs font-medium">
+      <p>💡 <strong>Tip:</strong> If you are unsure about the size, measure a similar t-shirt that fits you perfectly and compare it with the chart above.</p>
+    </div>
+  </InfoModal>
+));
 
 const CheckoutForm = memo(({ cartTotal, onCheckout, onNavigateToAdmin, onBack, onSuccess }: { cartTotal: number; onCheckout: (c: Customer, m: 'COD' | 'PREPAID') => void; onNavigateToAdmin: () => void; onBack: () => void; onSuccess: () => void; }) => {
   const [formData, setFormData] = useState<Customer>({ name: '', email: '', phone: '', address_line1: '', city: '', state: '', pincode: '' });
@@ -281,13 +342,13 @@ const CheckoutForm = memo(({ cartTotal, onCheckout, onNavigateToAdmin, onBack, o
 
 // --- Main StoreFront Component ---
 
-const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, onRemoveFromCart, onCheckout, onNavigateToAdmin, onGetOrderDetail, onGetMyOrders }) => {
+const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, onRemoveFromCart, onCheckout, onNavigateToAdmin, onGetOrderDetail, onGetMyOrders, whatsappNumber, whatsappChannel }) => {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [viewCheckout, setViewCheckout] = useState(false);
   const [activeCategory, setActiveCategory] = useState('All');
-  const [activeInfoModal, setActiveInfoModal] = useState<'TRACK_ORDER' | 'SHIPPING' | 'RETURNS' | 'CONTACT' | 'MY_ORDERS' | 'SUCCESS' | null>(null);
+  const [activeInfoModal, setActiveInfoModal] = useState<'TRACK_ORDER' | 'SHIPPING' | 'RETURNS' | 'CONTACT' | 'MY_ORDERS' | 'SUCCESS' | 'SIZE_GUIDE' | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [size, setSize] = useState('M');
   const [activeImageIndex, setActiveImageIndex] = useState(0);
@@ -333,7 +394,10 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
     }
   }, [products]);
 
-  const filteredProducts = activeCategory === 'All' ? products : products.filter(p => p.category === activeCategory);
+  const filteredProducts = React.useMemo(() => 
+    activeCategory === 'All' ? products : products.filter(p => p.category === activeCategory),
+    [products, activeCategory]
+  );
 
   const openProduct = useCallback((p: Product) => {
     setSelectedProduct(p); setQuantity(1); setSize('M'); setActiveImageIndex(0);
@@ -429,6 +493,19 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
         </div>
       )}
 
+      {/* WhatsApp Button */}
+      {whatsappNumber && (
+        <a 
+          href={`https://wa.me/${whatsappNumber}`} 
+          target="_blank" 
+          rel="noreferrer"
+          className="fixed bottom-6 right-6 z-[100] bg-[#25D366] text-white p-4 rounded-full shadow-2xl hover:scale-110 active:scale-90 transition-all group flex items-center gap-2 overflow-hidden max-w-[60px] hover:max-w-[200px] duration-500"
+        >
+          <MessageCircle size={28} className="shrink-0" />
+          <span className="font-bold whitespace-nowrap text-sm pr-2">Chat with us</span>
+        </a>
+      )}
+
       {/* Navbar */}
       <nav className={`sticky top-0 z-40 ${BRAND.primary} shadow-lg`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex justify-between h-16 items-center">
@@ -478,7 +555,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
         
         {/* Content */}
         <div className="relative z-10 text-center px-4 max-w-4xl mx-auto text-white">
-          <h1 className="text-4xl md:text-6xl font-bold mb-6 tracking-tight animate-in fade-in slide-in-from-bottom-4 duration-700">
+          <h1 className="text-4xl md:text-6xl font-bold mb-6 tracking-tight animate-in fade-in slide-in-from-bottom-4 duration-700 drop-shadow-[0_4px_4px_rgba(0,0,0,0.5)]">
             Elegance in <span className="text-[#c5a065] font-serif italic">Every Thread</span>
           </h1>
           <p className="text-lg md:text-xl text-gray-200 mb-8 max-w-2xl mx-auto">
@@ -504,20 +581,49 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
         </div>
       </div>
 
-      {/* Products */}
-      <div id="products" className="max-w-7xl mx-auto px-4 py-12 bg-white">
+      {/* Products Grid */}
+      <div id="products" className="max-w-7xl mx-auto px-4 py-8 bg-white">
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-8">
-            {filteredProducts.map((product) => (
-              <div key={product.id} className="group bg-white rounded-xl shadow-sm hover:shadow-xl border border-gray-100 overflow-hidden cursor-pointer" onClick={() => openProduct(product)}>
-                <div className="aspect-square bg-gray-100 relative"><img src={product.images[0]} alt={product.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"/>
-                  <div className="absolute top-2 right-2 bg-[#CC0C39] text-white text-[10px] font-bold px-2 py-1 rounded-sm animate-pulse">20% OFF</div>
-                </div>
-                <div className="p-3 flex flex-col">
-                  <h3 className="text-sm font-bold text-gray-900 mb-1 line-clamp-2">{product.title}</h3>
-                  <div className="flex items-baseline gap-2"><span className={`text-lg font-bold ${BRAND.primaryText}`}>₹{product.price}</span><span className="text-xs text-gray-400 line-through">₹{Math.round(product.price * 1.2)}</span></div>
-                </div>
+           {filteredProducts.map(p => (
+              <ProductCard 
+                key={p.id} 
+                product={p} 
+                onOpen={openProduct} 
+              />
+           ))}
+        </div>
+
+        {filteredProducts.length === 0 && (
+          <div className="text-center py-20 bg-gray-50 rounded-2xl">
+             <ShoppingBag size={64} className="mx-auto text-gray-200 mb-4" />
+             <h3 className="text-xl font-bold text-gray-400">No products found</h3>
+          </div>
+        )}
+      </div>
+
+      {/* Blog Section */}
+      <div className="max-w-7xl mx-auto px-4 py-20 border-t border-gray-50">
+        <div className="flex justify-between items-end mb-10">
+          <div>
+            <h2 className="text-3xl font-black text-[#0f3d3e] tracking-tight uppercase">The Style <span className="text-[#c5a065] italic font-serif">Journal</span></h2>
+            <p className="text-gray-400 font-bold text-xs uppercase tracking-widest mt-2">Insights, Trends & Community Stories</p>
+          </div>
+          <button className="text-[10px] font-black text-[#0f3d3e] uppercase tracking-widest border-b-2 border-[#c5a065] pb-1 hover:text-[#c5a065] transition-all">Read All Stories</button>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          {[
+            { title: "The Art of Minimalist Fashion", date: "April 15, 2024", img: "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&q=80&w=800" },
+            { title: "Why Bio-washed Cotton Matters", date: "April 10, 2024", img: "https://images.unsplash.com/photo-1523381210434-271e8be1f52b?auto=format&fit=crop&q=80&w=800" },
+            { title: "SOPIC: Behind the Design", date: "April 05, 2024", img: "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&q=80&w=800" }
+          ].map((post, i) => (
+            <div key={i} onClick={() => showNotification("Full story coming soon! We are crafting the content.")} className="group cursor-pointer">
+              <div className="aspect-[16/10] overflow-hidden rounded-2xl mb-4 shadow-lg ring-1 ring-black/5">
+                <img src={post.img} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" alt="" />
               </div>
-            ))}
+              <h3 className="text-lg font-black text-[#0f3d3e] tracking-tight group-hover:text-[#c5a065] transition-colors line-clamp-1">{post.title}</h3>
+              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-2">{post.date} • Style Guide</p>
+            </div>
+          ))}
         </div>
       </div>
 
@@ -540,6 +646,13 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                 <li onClick={() => setActiveInfoModal('SHIPPING')} className="cursor-pointer hover:text-white">Shipping Policy</li>
                 <li onClick={() => setActiveInfoModal('RETURNS')} className="cursor-pointer hover:text-white">Returns</li>
                 <li onClick={() => setActiveInfoModal('CONTACT')} className="cursor-pointer hover:text-white">Contact Us</li>
+                {whatsappChannel && (
+                  <li>
+                    <a href={whatsappChannel} target="_blank" rel="noreferrer" className="text-[#25D366] font-bold hover:underline flex items-center gap-1 mt-2">
+                       <MessageCircle size={14}/> SopiqStore Channel
+                    </a>
+                  </li>
+                )}
               </ul>
             </div>
             <div className="flex flex-col md:flex-row justify-between items-center border-t border-white/10 pt-8 w-full col-span-1 md:col-span-3 mt-8">
@@ -553,6 +666,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
       {activeInfoModal === 'TRACK_ORDER' && <TrackOrderModal onClose={handleCloseInfoModal} onGetOrderDetail={onGetOrderDetail} />}
       {activeInfoModal === 'MY_ORDERS' && <MyOrdersModal onClose={handleCloseInfoModal} orders={onGetMyOrders()} />}
       {activeInfoModal === 'SUCCESS' && <OrderSuccessModal onClose={handleCloseInfoModal} />}
+      {activeInfoModal === 'SIZE_GUIDE' && <SizeGuideModal onClose={handleCloseInfoModal} />}
       
       {activeInfoModal === 'SHIPPING' && (
         <InfoModal title="Shipping Policy" icon={Truck} onClose={handleCloseInfoModal}>
@@ -674,15 +788,45 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
               <div className="p-4 space-y-3">
                  <h1 className="text-xl font-normal text-gray-900">{selectedProduct.title}</h1>
                  <div className="text-3xl font-normal">₹{selectedProduct.price}</div>
-                 <div className="text-[#007600] font-medium">In stock</div>
-                 <div className="flex gap-2 mt-4">{['S','M','L','XL','XXL'].map(s => <button key={s} onClick={() => setSize(s)} className={`px-4 py-2 border rounded-full ${size === s ? 'border-[#007185] bg-[#f0fafa] text-[#0f3d3e]' : ''}`}>{s}</button>)}</div>
-                 <div className="flex items-center border w-min rounded-md mt-4"><button onClick={() => setQuantity(Math.max(1,quantity-1))} className="p-2"><Minus size={16}/></button><span className="px-4">{quantity}</span><button onClick={() => setQuantity(quantity+1)} className="p-2"><Plus size={16}/></button></div>
-                 <div className="mt-4"><h3 className="font-bold">About</h3><p className="text-sm text-gray-700">{selectedProduct.description}</p></div>
+                 <div className="text-[#007600] font-medium flex items-center gap-2"><CheckCircle size={16}/> In stock | Ready to Dispatch</div>
+                  
+                  <div className="pt-4 space-y-4">
+                    <div className="flex justify-between items-center bg-gray-50 p-2 rounded-lg">
+                      <span className="text-xs font-bold text-gray-500 uppercase tracking-widest">Select Size</span>
+                      <button onClick={() => setActiveInfoModal('SIZE_GUIDE')} className="text-xs font-black text-[#0f3d3e] underline hover:text-[#c5a065] transition-colors">Size Guide</button>
+                    </div>
+                    <div className="flex flex-wrap gap-2">{['S','M','L','XL','XXL'].map(s => <button key={s} onClick={() => setSize(s)} className={`w-12 h-12 border-2 rounded-xl font-bold transition-all ${size === s ? 'border-[#0f3d3e] bg-[#0f3d3e] text-[#c5a065] shadow-lg scale-110' : 'border-gray-100 hover:border-gray-200 text-gray-500'}`}>{s}</button>)}</div>
+                  </div>
+
+                  <div className="flex items-center gap-4 py-4">
+                     <span className="text-xs font-bold text-gray-500 uppercase tracking-widest">Quantity</span>
+                     <div className="flex items-center border-2 border-gray-100 rounded-xl overflow-hidden bg-gray-50">
+                        <button onClick={() => setQuantity(Math.max(1,quantity-1))} className="p-3 hover:bg-gray-200 transition-colors"><Minus size={16}/></button>
+                        <span className="px-6 font-black text-[#0f3d3e]">{quantity}</span>
+                        <button onClick={() => setQuantity(quantity+1)} className="p-3 hover:bg-gray-200 transition-colors"><Plus size={16}/></button>
+                     </div>
+                  </div>
+
+                  <div className="py-6 border-y border-gray-50 space-y-4">
+                     <h3 className="text-sm font-black text-[#0f3d3e] uppercase tracking-[0.2em]">Product Details</h3>
+                     <p className="text-sm text-gray-600 leading-relaxed font-medium">{selectedProduct.description}</p>
+                  </div>
+
+                  <div className="bg-green-50 p-4 rounded-2xl border border-green-100 flex items-center gap-3">
+                     <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center text-green-600 shadow-sm"><RotateCcw size={20}/></div>
+                     <div>
+                        <p className="text-xs font-black text-green-800 uppercase tracking-widest">7-Day Easy Returns</p>
+                        <p className="text-[10px] text-green-700 font-medium tracking-tight">Report damage within 7 days for free replacement.</p>
+                     </div>
+                  </div>
               </div>
            </div>
-           <div className="fixed bottom-0 w-full bg-white border-t p-3 shadow-lg space-y-2">
-              <button onClick={handleAddToCart} className={`w-full ${AMZ.yellowBtn} text-black py-3 rounded-full font-medium`}>Add to Cart</button>
-              <button onClick={handleBuyNow} className={`w-full ${AMZ.orangeBtn} text-black py-3 rounded-full font-medium`}>Buy Now</button>
+           <div className="fixed bottom-0 w-full bg-white/90 backdrop-blur-md border-t p-4 shadow-2xl space-y-3 lg:static lg:bg-transparent lg:shadow-none lg:p-0">
+               <div className="flex gap-3">
+                  <button onClick={handleAddToCart} className="flex-1 bg-white border-2 border-[#0f3d3e] text-[#0f3d3e] py-4 rounded-2xl font-black uppercase tracking-widest hover:bg-[#0f3d3e]/5 transition-all active:scale-95">Add to Bag</button>
+                  <button onClick={handleBuyNow} className={`flex-[1.5] ${AMZ.orangeBtn} text-black py-4 rounded-2xl font-black uppercase tracking-widest shadow-lg shadow-orange-200 active:scale-95 transition-all`}>Buy Now</button>
+               </div>
+               <p className="text-[10px] text-center text-gray-400 font-bold uppercase tracking-tighter">Fast Delivery Across India 🇮🇳</p>
            </div>
         </div>
       )}

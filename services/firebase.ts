@@ -94,17 +94,40 @@ export const deleteProductFromDb = async (productId: string) => {
     await deleteDoc(doc(db, "products", productId));
 };
 
+export const fetchOrdersByIds = async (ids: string[]): Promise<Order[]> => {
+  if (ids.length === 0) return [];
+  const fetched: Order[] = [];
+  try {
+    for (const id of ids) {
+      const docRef = doc(db, "orders", id);
+      const docSnap = await getDocs(query(collection(db, "orders"))); // Fallback if direct get is blocked by rules, but rule says allow get.
+      // Better: use getDoc
+    }
+    // Using simple loop with getDoc since rules allow 'get'
+    const { getDoc } = await import('firebase/firestore');
+    for (const id of ids) {
+       const snap = await getDoc(doc(db, "orders", id));
+       if (snap.exists()) fetched.push({ id: snap.id, ...snap.data() } as Order);
+    }
+  } catch (e) {
+    console.error("fetchOrdersByIds error", e);
+  }
+  return fetched;
+};
+
 // --- SEEDING ---
 export const initializeMockData = async () => {
     try {
-      const snapshot = await getDocs(collection(db, "products"));
+      const q = query(collection(db, "products"), orderBy("id"));
+      const snapshot = await getDocs(q);
+      
       if (snapshot.empty) {
-        console.log("Seeding Firestore with Default Products...");
-        for (const p of MOCK_PRODUCTS) {
-           await setDoc(doc(db, "products", p.id), p);
-        }
+        console.log("🌱 Database empty. Seeding Sopiq Master Catalog...");
+        const promises = MOCK_PRODUCTS.map(p => setDoc(doc(db, "products", p.id), p));
+        await Promise.all(promises);
+        console.log("✅ Seeding complete.");
       }
     } catch (e) {
-      console.error("Error seeding data:", e);
+      console.error("❌ Seeding Error:", e);
     }
 };

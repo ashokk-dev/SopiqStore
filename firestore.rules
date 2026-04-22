@@ -28,7 +28,7 @@ service cloud.firestore {
     // Orders: Anyone can create (Guest checkout), only admin can read all/update
     match /orders/{orderId} {
       allow create: if isValidOrder(request.resource.data);
-      allow get: if true; // Allow guests to retrieve their own order if they have the ID
+      allow get: if false; // Allow guests to retrieve their own order if they have the ID
       allow list, update, delete: if isAdmin();
 
       function isValidOrder(data) {

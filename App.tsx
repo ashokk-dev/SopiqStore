@@ -15,6 +15,7 @@ import {
   updateProductInDb, 
   deleteProductFromDb,
   initializeMockData,
+  fetchOrdersByIds,
   auth
 } from './services/firebase';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
@@ -41,39 +42,56 @@ const App = () => {
     } catch { return []; }
   });
 
-  // Auth & Subscriptions
+  // --- AUTH FLOW ---
   useEffect(() => {
-    const unsubAuth = onAuthStateChanged(auth, (firebaseUser) => {
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       if (firebaseUser && firebaseUser.email === 'ashokkambali299@gmail.com') {
         setIsAuthenticated(true);
         setUser(firebaseUser);
       } else {
-        setIsAuthenticated(false);
-        setUser(null);
-        if (viewMode === 'admin') setViewMode('store');
+        setIsAuthenticated(true); // Still "connected" but maybe not admin
+        setIsAuthenticated(!!firebaseUser && firebaseUser.email === 'ashokkambali299@gmail.com');
+        setUser(firebaseUser);
+        if (viewMode === 'admin' && (!firebaseUser || firebaseUser.email !== 'ashokkambali299@gmail.com')) {
+          setViewMode('store');
+        }
       }
     });
+    return () => unsubscribe();
+  }, [viewMode]);
 
-    const unsubProducts = subscribeToProducts(setProducts);
-    
-    let unsubOrders: any = null;
+  // --- PRODUCT DATA (PUBLIC) ---
+  useEffect(() => {
+    const unsubscribe = subscribeToProducts((newProducts) => {
+      setProducts(newProducts);
+      // Seeding check: Only runs once when products are first loaded
+      if (newProducts.length === 0) {
+        initializeMockData();
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // --- ORDER DATA (PRIVATE/ADMIN) ---
+  useEffect(() => {
     if (isAuthenticated) {
-      unsubOrders = subscribeToOrders(setOrders);
+      const unsubscribe = subscribeToOrders(setOrders);
+      return () => unsubscribe();
     } else {
-      setOrders([]);
+      // Guest logic: Load their specific orders from local history
+      const loadGuestOrders = async () => {
+        const ids = JSON.parse(localStorage.getItem('sopiq_my_orders_list') || '[]');
+        if (ids.length > 0) {
+          const fetched = await fetchOrdersByIds(ids);
+          setOrders(fetched);
+        } else {
+          setOrders([]);
+        }
+      };
+      loadGuestOrders();
+      return () => {};
     }
-
-    // Only attempt mock seeding once we have a view or if we are admin
-    if (isAuthenticated) {
-       initializeMockData();
-    }
-
-    return () => {
-      unsubAuth();
-      if (typeof unsubOrders === 'function') unsubOrders();
-      if (typeof unsubProducts === 'function') unsubProducts();
-    };
-  }, [viewMode, isAuthenticated]);
+  }, [isAuthenticated]);
 
   useEffect(() => { localStorage.setItem('sopiq_cart', JSON.stringify(cart)); }, [cart]);
 
@@ -85,7 +103,9 @@ const App = () => {
   
   const [settingsKeys, setSettingsKeys] = useState({
     razorpayId: localStorage.getItem('razorpay_key_id') || '',
-    geminiKey: localStorage.getItem('gemini_api_key') || ''
+    geminiKey: localStorage.getItem('gemini_api_key') || '',
+    whatsappNumber: localStorage.getItem('whatsapp_number') || '',
+    whatsappChannel: localStorage.getItem('whatsapp_channel_url') || ''
   });
 
   const handleLogout = async () => {
@@ -412,6 +432,8 @@ Pincode: ${o.customer.pincode}`;
                              o.status === OrderStatus.DELIVERED ? 'bg-green-100 text-green-700' :
                              o.status === OrderStatus.CANCELLED ? 'bg-red-100 text-red-700' :
                              o.status === OrderStatus.SHIPPED ? 'bg-blue-100 text-blue-700' :
+                             o.status === OrderStatus.ORDERED ? 'bg-orange-100 text-orange-700' :
+                             o.status === OrderStatus.PAID ? 'bg-emerald-100 text-emerald-700' :
                              o.status === OrderStatus.PROCESSING ? 'bg-indigo-100 text-indigo-700' :
                              'bg-yellow-100 text-yellow-700'
                            }`}>
@@ -446,6 +468,15 @@ Pincode: ${o.customer.pincode}`;
         </div>
       </div>
     );
+  };
+
+  const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {
+    try {
+      await updateOrderStatus(orderId, newStatus);
+      setSelectedOrder(prev => prev ? { ...prev, status: newStatus } : null);
+    } catch (e) {
+      console.error("Failed to update status:", e);
+    }
   };
 
   const renderOrderDetailsModal = () => {
@@ -500,8 +531,9 @@ Pincode: ${o.customer.pincode}`;
             {/* Items */}
             <div>
               <h4 className="text-sm font-bold text-gray-500 uppercase mb-3 flex items-center gap-2"><Package size={16}/> Items Ordered</h4>
-              <div className="border rounded-xl overflow-hidden">
-                <table className="min-w-full divide-y divide-gray-200">
+              <div className="border rounded-xl overflow-hidden bg-white">
+                {/* Desktop View Table */}
+                <table className="hidden md:table min-w-full divide-y divide-gray-200">
                   <thead className="bg-gray-50">
                     <tr>
                       <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Product</th>
@@ -527,9 +559,31 @@ Pincode: ${o.customer.pincode}`;
                     ))}
                   </tbody>
                 </table>
+                
+                {/* Mobile View List */}
+                <div className="md:hidden divide-y divide-gray-100">
+                  {o.items.map((item, idx) => (
+                    <div key={idx} className="p-4 space-y-2">
+                       <div className="flex gap-3">
+                         <img src={item.imageUrl} className="w-12 h-12 rounded object-cover border" />
+                         <div className="flex-1">
+                           <div className="text-sm font-bold line-clamp-1">{item.productName}</div>
+                           <div className="flex justify-between text-xs mt-1">
+                             <span className="text-gray-500">Size: <span className="text-black font-bold">{item.size}</span></span>
+                             <span className="text-gray-500">Qty: <span className="text-black font-bold">{item.quantity}</span></span>
+                           </div>
+                         </div>
+                       </div>
+                       <div className="flex justify-between items-center pt-1">
+                          <span className="text-[10px] font-mono text-gray-400">SKU: {item.sku}</span>
+                          <span className="text-sm font-bold">₹{item.price * item.quantity}</span>
+                       </div>
+                    </div>
+                  ))}
+                </div>
               </div>
               <div className="flex justify-end mt-4">
-                 <div className="text-xl font-bold">Total: ₹{o.totalAmount}</div>
+                 <div className="text-xl font-bold bg-[#0f3d3e]/5 px-4 py-2 rounded-lg border border-[#0f3d3e]/10">Total: ₹{o.totalAmount}</div>
               </div>
             </div>
 
@@ -545,14 +599,33 @@ Pincode: ${o.customer.pincode}`;
           </div>
 
           {/* Footer Actions */}
-          <div className="p-4 border-t bg-gray-50 flex justify-end gap-3">
+          <div className="p-4 border-t bg-gray-50 flex flex-wrap justify-end gap-3">
              <button onClick={() => setSelectedOrder(null)} className="px-4 py-2 text-gray-600 font-medium hover:bg-gray-200 rounded-lg">Close</button>
+             
              {o.status === OrderStatus.PENDING && (
                  <button 
-                 onClick={() => handleMarkProcessedManual(o.id)}
-                 className="border border-[#0f3d3e] text-[#0f3d3e] px-4 py-2 rounded-lg font-bold hover:bg-[#0f3d3e]/5"
+                 onClick={() => handleUpdateStatus(o.id, OrderStatus.PAID)}
+                 className="bg-green-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-green-700"
                  >
-                 Mark as Processing
+                 Mark as Paid
+                 </button>
+             )}
+
+             {(o.status === OrderStatus.PENDING || o.status === OrderStatus.PAID || o.status === OrderStatus.PROCESSING) && (
+                 <button 
+                 onClick={() => handleUpdateStatus(o.id, OrderStatus.ORDERED)}
+                 className="border-2 border-[#0f3d3e] text-[#0f3d3e] px-4 py-2 rounded-lg font-bold hover:bg-[#0f3d3e] hover:text-white transition-colors"
+                 >
+                 Mark as Ordered (Qikink)
+                 </button>
+             )}
+
+             {o.status === OrderStatus.ORDERED && (
+                 <button 
+                 onClick={() => handleUpdateStatus(o.id, OrderStatus.SHIPPED)}
+                 className="bg-[#0f3d3e] text-[#c5a065] px-4 py-2 rounded-lg font-bold hover:bg-[#0a2b2c]"
+                 >
+                 Mark as Shipped
                  </button>
              )}
           </div>
@@ -697,12 +770,24 @@ Pincode: ${o.customer.pincode}`;
           <label className="text-xs font-bold uppercase text-gray-500 tracking-wider">Gemini AI Key (Marketing Content)</label>
           <input type="password" value={settingsKeys.geminiKey} onChange={e => setSettingsKeys({...settingsKeys, geminiKey: e.target.value})} className="w-full border-gray-200 border p-3 rounded-xl mt-1 focus:ring-2 focus:ring-[#0f3d3e] outline-none transition-all" />
         </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="text-xs font-bold uppercase text-gray-500 tracking-wider">WhatsApp Contact Number</label>
+            <input type="text" placeholder="e.g. 919876543210" value={settingsKeys.whatsappNumber} onChange={e => setSettingsKeys({...settingsKeys, whatsappNumber: e.target.value})} className="w-full border-gray-200 border p-3 rounded-xl mt-1 focus:ring-2 focus:ring-[#0f3d3e] outline-none transition-all" />
+          </div>
+          <div>
+            <label className="text-xs font-bold uppercase text-gray-500 tracking-wider">WhatsApp Channel URL</label>
+            <input type="text" placeholder="https://whatsapp.com/channel/..." value={settingsKeys.whatsappChannel} onChange={e => setSettingsKeys({...settingsKeys, whatsappChannel: e.target.value})} className="w-full border-gray-200 border p-3 rounded-xl mt-1 focus:ring-2 focus:ring-[#0f3d3e] outline-none transition-all" />
+          </div>
+        </div>
       </div>
 
       <div className="flex justify-end pt-6">
         <button onClick={() => { 
           localStorage.setItem('razorpay_key_id', settingsKeys.razorpayId); 
           localStorage.setItem('gemini_api_key', settingsKeys.geminiKey);
+          localStorage.setItem('whatsapp_number', settingsKeys.whatsappNumber);
+          localStorage.setItem('whatsapp_channel_url', settingsKeys.whatsappChannel);
           alert('Settings updated successfully!');
         }} className="bg-[#0f3d3e] text-[#c5a065] px-8 py-3 rounded-xl font-bold hover:bg-[#0a2b2c] transition-all transform active:scale-95 shadow-lg">Save Configuration</button>
       </div>
@@ -731,6 +816,8 @@ Pincode: ${o.customer.pincode}`;
           onNavigateToAdmin={handleMerchantLoginRequest} 
           onGetOrderDetail={getOrderDetail} 
           onGetMyOrders={getMyOrders}
+          whatsappNumber={settingsKeys.whatsappNumber}
+          whatsappChannel={settingsKeys.whatsappChannel}
         />
         <AdminLogin 
           isOpen={showLoginModal} 
