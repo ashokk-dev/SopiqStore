@@ -98,16 +98,12 @@ export const fetchOrdersByIds = async (ids: string[]): Promise<Order[]> => {
   if (ids.length === 0) return [];
   const fetched: Order[] = [];
   try {
-    for (const id of ids) {
-      const docRef = doc(db, "orders", id);
-      const docSnap = await getDocs(query(collection(db, "orders"))); // Fallback if direct get is blocked by rules, but rule says allow get.
-      // Better: use getDoc
-    }
-    // Using simple loop with getDoc since rules allow 'get'
-    const { getDoc } = await import('firebase/firestore');
+    const { getDoc, doc } = await import('firebase/firestore');
     for (const id of ids) {
        const snap = await getDoc(doc(db, "orders", id));
-       if (snap.exists()) fetched.push({ id: snap.id, ...snap.data() } as Order);
+       if (snap.exists()) {
+         fetched.push({ id: snap.id, ...snap.data() } as Order);
+       }
     }
   } catch (e) {
     console.error("fetchOrdersByIds error", e);

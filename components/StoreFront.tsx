@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useCallback, memo } from 'react';
+import { useNavigate, useParams, useLocation, Link } from 'react-router-dom';
 import { 
   ShoppingCart, Star, X, Plus, Minus, ArrowRight, ShieldCheck, CreditCard, Banknote, Loader2, Lock, ShoppingBag, Truck, Phone, Mail, RotateCcw, Menu, ChevronRight, Package, Share2, Heart, Zap, AlertCircle, Clock, MapPin, MessageCircle, Video, CheckCircle, Printer, Download, User, Instagram
 } from 'lucide-react';
@@ -99,25 +100,51 @@ const InfoModal = memo(({ title, icon: Icon, onClose, children }: { title: strin
 
 const TrackOrderModal = memo(({ onClose, onGetOrderDetail }: { onClose: () => void; onGetOrderDetail: (id: string) => Order | undefined; }) => {
   const [orderId, setOrderId] = useState('');
+  const [phone, setPhone] = useState('');
   const [result, setResult] = useState<Order | 'NOT_FOUND' | null>(null);
 
   const handleTrack = (e: React.FormEvent) => {
     e.preventDefault();
-    const order = onGetOrderDetail(orderId.trim());
-    setResult(order || 'NOT_FOUND');
+    const id = orderId.trim().toUpperCase();
+    const order = onGetOrderDetail(id);
+    
+    // Security Check: Match BOTH ID and Phone (last 10 digits)
+    const submittedPhone = phone.replace(/\D/g, '').slice(-10);
+    if (order && order.customer.phone.replace(/\D/g, '').slice(-10) === submittedPhone) {
+      setResult(order);
+    } else {
+      setResult('NOT_FOUND');
+    }
+  };
+
+  const getStatusProgress = (status: OrderStatus) => {
+    const sequence = [OrderStatus.PENDING, OrderStatus.PAID, OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.DELIVERED];
+    const index = sequence.indexOf(status);
+    // If status is CANCELLED, show red bar? Or just handle the main flow
+    if (status === OrderStatus.CANCELLED) return 0;
+    return ((index + 1) / sequence.length) * 100;
   };
 
   return (
     <InfoModal title="Track Your Order" icon={Truck} onClose={onClose}>
-      <form onSubmit={handleTrack} className="mb-6">
-        <label className="block text-sm font-medium text-gray-700 mb-2">Order ID</label>
-        <div className="flex space-x-2">
+      <form onSubmit={handleTrack} className="space-y-4 mb-6">
+        <div>
+          <label className="block text-xs font-bold text-gray-500 uppercase tracking-widest mb-1.5 ml-1">Order ID</label>
           <input 
-            type="text" placeholder="e.g. ORD-5291" value={orderId} onChange={(e) => setOrderId(e.target.value)}
-            className="flex-1 border border-gray-300 rounded-lg p-3 focus:ring-2 focus:ring-[#0f3d3e] outline-none uppercase" required
+            type="text" placeholder="e.g. ORD-1234" value={orderId} onChange={(e) => setOrderId(e.target.value)}
+            className="w-full border border-gray-200 rounded-xl p-3.5 focus:ring-2 focus:ring-[#0f3d3e] outline-none uppercase font-mono font-bold" required
           />
-          <button type="submit" className={`${BRAND.primary} text-white px-6 py-3 rounded-lg font-bold hover:brightness-110`}>Track</button>
         </div>
+        <div>
+          <label className="block text-xs font-bold text-gray-500 uppercase tracking-widest mb-1.5 ml-1">Registered Phone</label>
+          <input 
+            type="tel" placeholder="10-digit mobile number" value={phone} onChange={(e) => setPhone(e.target.value)}
+            className="w-full border border-gray-200 rounded-xl p-3.5 focus:ring-2 focus:ring-[#0f3d3e] outline-none font-bold" required
+          />
+        </div>
+        <button type="submit" className={`w-full ${BRAND.primary} text-white py-4 rounded-xl font-black uppercase tracking-widest hover:brightness-110 shadow-lg shadow-[#0f3d3e]/20 transition-all active:scale-95`}>
+          Check Status
+        </button>
       </form>
       {result === 'NOT_FOUND' && <div className="bg-red-50 text-red-700 p-4 rounded-lg flex items-center"><X size={18} className="mr-2" /> Order not found.</div>}
       {result && result !== 'NOT_FOUND' && (
@@ -126,16 +153,38 @@ const TrackOrderModal = memo(({ onClose, onGetOrderDetail }: { onClose: () => vo
             <div><span className="text-xs text-gray-500 uppercase font-bold">Status</span><h4 className={`text-lg font-bold ${BRAND.primaryText} mt-1`}>{result.status.replace(/_/g, ' ')}</h4></div>
             <div className="text-right"><span className="text-xs text-gray-500 uppercase font-bold">Date</span><p className="text-sm font-medium">{result.date}</p></div>
           </div>
-          {result.status === 'SHIPPED' && result.trackingNumber && (
-              <div className="bg-blue-50 p-3 rounded-lg border border-blue-100">
-                <p className="text-sm text-blue-800 font-bold mb-1">Shipped via {result.courier}</p>
-                <p className="text-xs text-blue-600 mb-2">Tracking #: {result.trackingNumber}</p>
-                {result.trackingUrl && <a href={result.trackingUrl} target="_blank" rel="noreferrer" className="text-xs bg-blue-600 text-white px-3 py-1.5 rounded hover:bg-blue-700">Track Package</a>}
+          
+          <div className="pt-2">
+            <div className="flex justify-between text-[10px] uppercase font-black tracking-widest text-gray-400 mb-2">
+               <span>Placed</span>
+               <span className={result.status === OrderStatus.PROCESSING || result.status === OrderStatus.SHIPPED || result.status === OrderStatus.DELIVERED ? 'text-[#0f3d3e]' : ''}>Processing</span>
+               <span className={result.status === OrderStatus.SHIPPED || result.status === OrderStatus.DELIVERED ? 'text-[#0f3d3e]' : ''}>Shipped</span>
+               <span className={result.status === OrderStatus.DELIVERED ? 'text-[#0f3d3e]' : ''}>Delivered</span>
+            </div>
+            <div className="h-2.5 w-full bg-gray-200 rounded-full overflow-hidden shadow-inner">
+               <div 
+                 className={`h-full transition-all duration-1000 ${result.status === OrderStatus.CANCELLED ? 'bg-red-500 w-full' : 'bg-[#c5a065]'}`} 
+                 style={{ width: `${result.status === OrderStatus.CANCELLED ? 100 : getStatusProgress(result.status)}%` }} 
+               />
+            </div>
+            {result.status === OrderStatus.CANCELLED && <p className="text-[10px] font-bold text-red-500 mt-2 uppercase tracking-widest text-center">This order has been cancelled</p>}
+          </div>
+
+          {(result.trackingNumber || result.courier) && (
+              <div className="bg-[#0f3d3e]/5 p-4 rounded-2xl border border-[#0f3d3e]/10 space-y-3">
+                 <div className="flex justify-between items-center">
+                    <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Courier</span>
+                    <span className="text-xs font-black text-[#0f3d3e] uppercase">{result.courier || 'TBA'}</span>
+                 </div>
+                 <div className="flex justify-between items-center">
+                    <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Tracking ID</span>
+                    <span className="text-xs font-mono font-black text-[#0f3d3e]">{result.trackingNumber}</span>
+                 </div>
+                 {result.trackingUrl && (
+                    <a href={result.trackingUrl} target="_blank" rel="noreferrer" className="block text-center bg-[#0f3d3e] text-[#c5a065] py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest hover:brightness-110 shadow-lg active:scale-95 transition-all">Track Package</a>
+                 )}
               </div>
           )}
-          <div className="w-full bg-gray-200 rounded-full h-2.5 mt-2">
-              <div className={`${BRAND.secondary} h-2.5 rounded-full transition-all duration-1000`} style={{ width: result.status === 'DELIVERED' ? '100%' : result.status === 'SHIPPED' ? '75%' : result.status === 'PROCESSING' ? '50%' : '25%' }}></div>
-          </div>
         </div>
       )}
     </InfoModal>
@@ -177,7 +226,7 @@ const MyOrdersModal = memo(({ onClose, orders }: { onClose: () => void; orders: 
   );
 });
 
-const OrderSuccessModal = memo(({ onClose }: { onClose: () => void }) => {
+const OrderSuccessModal = memo(({ onClose, orderId }: { onClose: () => void, orderId?: string }) => {
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-[#0f3d3e]/90 backdrop-blur-sm" onClick={onClose} />
@@ -186,8 +235,22 @@ const OrderSuccessModal = memo(({ onClose }: { onClose: () => void }) => {
           <CheckCircle className="text-green-600 w-12 h-12 animate-in zoom-in duration-300 delay-150" />
         </div>
         <h2 className="text-2xl font-black text-[#0f3d3e] mb-2 uppercase tracking-tight">Order Confirmed!</h2>
-        <p className="text-sm font-bold text-green-700 bg-green-50 py-2 rounded-lg mb-4 italic">✅ Order placed successfully!</p>
-        <p className="text-gray-500 text-sm mb-8 leading-relaxed">Thank you for shopping with SopiqStore. You will receive real-time updates via <span className="font-bold text-gray-900">WhatsApp and Email</span> as your order moves to fulfillment.</p>
+        
+        {orderId && (
+          <div className="bg-gray-50 border-2 border-dashed border-gray-200 p-4 rounded-xl mb-4 group relative">
+            <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Order ID</span>
+            <div className="text-xl font-mono font-black text-[#0f3d3e] select-all cursor-copy">{orderId}</div>
+            <p className="text-[10px] text-gray-400 mt-2 font-bold italic">Keep this ID safe for tracking</p>
+          </div>
+        )}
+
+        <p className="text-sm font-bold text-green-700 bg-green-50 py-2 rounded-lg mb-4 flex items-center justify-center gap-2">
+          <ShieldCheck size={16}/> 100% Secured Order
+        </p>
+        
+        <p className="text-gray-500 text-xs mb-6 leading-relaxed">
+          Thank you! Use your <span className="font-bold text-[#0f3d3e]">Order ID + Phone Number</span> to track your shipment in the footer menu.
+        </p>
         
         <div className="space-y-3">
           <button onClick={() => window.print()} className="w-full border-2 border-gray-100 text-gray-900 py-3.5 rounded-xl font-bold hover:border-[#0f3d3e] flex items-center justify-center gap-2 transition-all">
@@ -343,12 +406,18 @@ const CheckoutForm = memo(({ cartTotal, onCheckout, onNavigateToAdmin, onBack, o
 // --- Main StoreFront Component ---
 
 const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, onRemoveFromCart, onCheckout, onNavigateToAdmin, onGetOrderDetail, onGetMyOrders, whatsappNumber, whatsappChannel }) => {
+  const navigate = useNavigate();
+  const { productId } = useParams();
+  const location = useLocation();
+
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [viewCheckout, setViewCheckout] = useState(false);
   const [activeCategory, setActiveCategory] = useState('All');
+  const [activeJournalPost, setActiveJournalPost] = useState<any>(null);
   const [activeInfoModal, setActiveInfoModal] = useState<'TRACK_ORDER' | 'SHIPPING' | 'RETURNS' | 'CONTACT' | 'MY_ORDERS' | 'SUCCESS' | 'SIZE_GUIDE' | null>(null);
+  const [successOrderId, setSuccessOrderId] = useState<string | undefined>(undefined);
   const [quantity, setQuantity] = useState(1);
   const [size, setSize] = useState('M');
   const [activeImageIndex, setActiveImageIndex] = useState(0);
@@ -381,18 +450,36 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
     return () => clearInterval(interval);
   }, []);
 
-  // Deep Linking
+  // Sync state with URL
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const pid = params.get('product_id');
-    if (pid && products.length > 0) {
-      const foundProduct = products.find(p => p.id === pid);
-      if (foundProduct) {
-        setSelectedProduct(foundProduct);
-        setActiveImageIndex(0); setQuantity(1); setSize('M');
+    if (productId) {
+      const found = products.find(p => p.id === productId);
+      if (found) {
+        setSelectedProduct(found);
+      }
+    } else {
+      setSelectedProduct(null);
+    }
+
+    if (location.pathname === '/cart') {
+      setIsCartOpen(true);
+      setViewCheckout(false);
+    } else if (location.pathname === '/checkout') {
+      setIsCartOpen(true);
+      setViewCheckout(true);
+    } else if (location.pathname === '/track') {
+      setActiveInfoModal('TRACK_ORDER');
+    } else if (location.pathname === '/my-orders') {
+      setActiveInfoModal('MY_ORDERS');
+    } else if (location.pathname === '/') {
+      setIsCartOpen(false);
+      setViewCheckout(false);
+      const routeModals = ['TRACK_ORDER', 'MY_ORDERS', 'SUCCESS'];
+      if (routeModals.includes(activeInfoModal as string)) {
+        setActiveInfoModal(null);
       }
     }
-  }, [products]);
+  }, [productId, location.pathname, products]);
 
   const filteredProducts = React.useMemo(() => 
     activeCategory === 'All' ? products : products.filter(p => p.category === activeCategory),
@@ -400,32 +487,26 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
   );
 
   const openProduct = useCallback((p: Product) => {
-    setSelectedProduct(p); setQuantity(1); setSize('M'); setActiveImageIndex(0);
-    const newUrl = `${window.location.pathname}?product_id=${p.id}`;
-    window.history.pushState({path: newUrl}, '', newUrl);
-  }, []);
+    navigate(`/product/${p.id}`);
+  }, [navigate]);
   
   const closeProductModal = useCallback(() => {
-    setSelectedProduct(null);
-    window.history.pushState({}, '', window.location.pathname);
-  }, []);
+    navigate('/');
+  }, [navigate]);
 
   const handleAddToCart = useCallback(() => {
     if (selectedProduct) {
       onAddToCart(selectedProduct, quantity, size);
-      closeProductModal();
-      setIsCartOpen(true);
+      navigate('/cart');
     }
-  }, [selectedProduct, quantity, size, onAddToCart, closeProductModal]);
+  }, [selectedProduct, quantity, size, onAddToCart, navigate]);
   
   const handleBuyNow = useCallback(() => {
     if (selectedProduct) {
       onAddToCart(selectedProduct, quantity, size);
-      closeProductModal();
-      setIsCartOpen(true);
-      setViewCheckout(true);
+      navigate('/checkout');
     }
-  }, [selectedProduct, quantity, size, onAddToCart, closeProductModal]);
+  }, [selectedProduct, quantity, size, onAddToCart, navigate]);
 
   const showNotification = useCallback((msg: string) => {
     setShowToast({ message: msg, visible: true });
@@ -455,14 +536,17 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
   }, [showNotification]);
 
   // Callbacks for modal/checkout handlers
-  const handleCloseInfoModal = useCallback(() => setActiveInfoModal(null), []);
-  const handleBackToCart = useCallback(() => setViewCheckout(false), []);
-  const handleCheckoutSuccess = useCallback(() => { 
-    setViewCheckout(false); 
-    setIsCartOpen(false); 
-    setActiveInfoModal('SUCCESS'); 
-  }, []);
-  const handleAdminNav = useCallback(() => { setIsCartOpen(false); onNavigateToAdmin(); }, [onNavigateToAdmin]);
+  const handleCloseInfoModal = useCallback(() => navigate('/'), [navigate]);
+  const handleBackToCart = useCallback(() => navigate('/cart'), [navigate]);
+  const handleCheckoutSuccess = useCallback((orderId?: string) => { 
+    setSuccessOrderId(orderId);
+    navigate('/');
+    // We can't navigate to SUCCESS if it's not a route yet, but we have the effect
+    // Actually let's make SUCCESS a logic or a route if possible
+    // For now we use the effect in StoreFront to show SUCCESS if orderId is set but path is /
+    setActiveInfoModal('SUCCESS');
+  }, [navigate]);
+  const handleAdminNav = useCallback(() => { navigate('/'); onNavigateToAdmin(); }, [navigate, onNavigateToAdmin]);
 
   return (
     <div className="min-h-screen bg-white font-sans text-gray-900">
@@ -480,7 +564,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
               <button onClick={() => setIsMenuOpen(false)}><X size={24} /></button>
             </div>
             <div className="py-2">
-              <button onClick={() => { setActiveInfoModal('MY_ORDERS'); setIsMenuOpen(false); }} className="w-full text-left px-6 py-4 border-b hover:bg-gray-50 flex items-center gap-3 text-[#0f3d3e] font-bold">
+              <button onClick={() => { navigate('/my-orders'); setIsMenuOpen(false); }} className="w-full text-left px-6 py-4 border-b hover:bg-gray-50 flex items-center gap-3 text-[#0f3d3e] font-bold">
                  <Package size={20}/> My Orders
               </button>
               {CATEGORIES.map((cat) => (
@@ -516,7 +600,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                 <span className="text-xl sm:text-2xl font-bold text-white"><span className="text-[#c5a065]">Sopiq</span>Store</span>
               </div>
             </div>
-            <button className="relative p-2 text-white/80" onClick={() => { setIsCartOpen(true); setViewCheckout(false); }}>
+            <button className="relative p-2 text-white/80" onClick={() => navigate('/cart')}>
               <ShoppingCart size={24} />{cartCount > 0 && <span className={`absolute top-0 right-0 ${BRAND.secondary} text-[#0f3d3e] text-xs font-bold w-5 h-5 flex items-center justify-center rounded-full`}>{cartCount}</span>}
             </button>
         </div>
@@ -612,11 +696,11 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
           {[
-            { title: "The Art of Minimalist Fashion", date: "April 15, 2024", img: "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&q=80&w=800" },
-            { title: "Why Bio-washed Cotton Matters", date: "April 10, 2024", img: "https://images.unsplash.com/photo-1523381210434-271e8be1f52b?auto=format&fit=crop&q=80&w=800" },
-            { title: "SOPIC: Behind the Design", date: "April 05, 2024", img: "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&q=80&w=800" }
+            { title: "The Art of Minimalist Fashion", date: "April 15, 2024", img: "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&q=80&w=800", excerpt: "Discover why less is more in the modern wardrobe. We explore the curated lifestyle." },
+            { title: "Why Bio-washed Cotton Matters", date: "April 10, 2024", img: "https://images.unsplash.com/photo-1523381210434-271e8be1f52b?auto=format&fit=crop&q=80&w=800", excerpt: "The secret behind our ultra-soft feel. Hint: It's all in the enzyme treatment." },
+            { title: "SOPIC: Behind the Design", date: "April 05, 2024", img: "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&q=80&w=800", excerpt: "Meet the creators bringing your favorite prints to life. A peek into our studio." }
           ].map((post, i) => (
-            <div key={i} onClick={() => showNotification("Full story coming soon! We are crafting the content.")} className="group cursor-pointer">
+            <div key={i} onClick={() => setActiveJournalPost(post)} className="group cursor-pointer">
               <div className="aspect-[16/10] overflow-hidden rounded-2xl mb-4 shadow-lg ring-1 ring-black/5">
                 <img src={post.img} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" alt="" />
               </div>
@@ -641,8 +725,8 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
             <div>
               <h4 className="font-bold text-[#c5a065] mb-4">Customer Care</h4>
               <ul className="space-y-2 text-sm text-white/60">
-                <li onClick={() => setActiveInfoModal('TRACK_ORDER')} className="cursor-pointer hover:text-white">Track Order</li>
-                <li onClick={() => setActiveInfoModal('MY_ORDERS')} className="cursor-pointer hover:text-white font-bold text-[#c5a065]">My Orders</li>
+                <li onClick={() => navigate('/track')} className="cursor-pointer hover:text-white">Track Order</li>
+                <li onClick={() => navigate('/my-orders')} className="cursor-pointer hover:text-white font-bold text-[#c5a065]">My Orders</li>
                 <li onClick={() => setActiveInfoModal('SHIPPING')} className="cursor-pointer hover:text-white">Shipping Policy</li>
                 <li onClick={() => setActiveInfoModal('RETURNS')} className="cursor-pointer hover:text-white">Returns</li>
                 <li onClick={() => setActiveInfoModal('CONTACT')} className="cursor-pointer hover:text-white">Contact Us</li>
@@ -665,7 +749,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
       {/* Modals & Cart */}
       {activeInfoModal === 'TRACK_ORDER' && <TrackOrderModal onClose={handleCloseInfoModal} onGetOrderDetail={onGetOrderDetail} />}
       {activeInfoModal === 'MY_ORDERS' && <MyOrdersModal onClose={handleCloseInfoModal} orders={onGetMyOrders()} />}
-      {activeInfoModal === 'SUCCESS' && <OrderSuccessModal onClose={handleCloseInfoModal} />}
+      {activeInfoModal === 'SUCCESS' && <OrderSuccessModal onClose={handleCloseInfoModal} orderId={successOrderId} />}
       {activeInfoModal === 'SIZE_GUIDE' && <SizeGuideModal onClose={handleCloseInfoModal} />}
       
       {activeInfoModal === 'SHIPPING' && (
@@ -708,6 +792,22 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
         </InfoModal>
       )}
 
+      {activeJournalPost && (
+        <InfoModal title="Journal Details" icon={Zap} onClose={() => setActiveJournalPost(null)}>
+           <div className="space-y-6">
+              <img src={activeJournalPost.img} className="w-full aspect-video object-cover rounded-2xl shadow-md" alt="" />
+              <div>
+                 <h2 className="text-2xl font-black text-[#0f3d3e] tracking-tight">{activeJournalPost.title}</h2>
+                 <p className="text-xs font-bold text-[#c5a065] uppercase mt-1">{activeJournalPost.date}</p>
+              </div>
+              <p className="text-gray-600 leading-relaxed font-medium">{activeJournalPost.excerpt}</p>
+              <div className="bg-gray-50 p-6 rounded-2xl border border-dashed border-gray-200 text-center">
+                 <p className="text-sm text-gray-400 font-bold italic">Full editorial content is being finalized by our style team. Check back soon for the deep dive!</p>
+              </div>
+           </div>
+        </InfoModal>
+      )}
+
       {activeInfoModal === 'CONTACT' && (
         <InfoModal title="Contact Us" icon={Phone} onClose={handleCloseInfoModal}>
           <div className="space-y-4">
@@ -739,16 +839,22 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
 
       {isCartOpen && (
         <div className="fixed inset-0 z-50 flex justify-end">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsCartOpen(false)} />
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => navigate('/')} />
           <div className="relative w-full max-w-md bg-white shadow-2xl flex flex-col animate-in slide-in-from-right">
              <div className={`${BRAND.primary} p-4 text-white flex justify-between`}>
                <h2 className="text-lg font-bold flex gap-2"><ShoppingBag size={20} className="text-[#c5a065]"/> Bag ({cartCount})</h2>
-               <button onClick={() => setIsCartOpen(false)}><X size={20} /></button>
+               <button onClick={() => navigate('/')}><X size={20} /></button>
              </div>
              <div className="flex-1 overflow-y-auto bg-gray-50">
                 {cart.length === 0 ? <div className="p-8 text-center text-gray-500">Your bag is empty</div> : (
                   viewCheckout ? (
-                    <CheckoutForm cartTotal={cartTotal} onCheckout={onCheckout} onNavigateToAdmin={handleAdminNav} onBack={handleBackToCart} onSuccess={handleCheckoutSuccess} />
+                    <CheckoutForm 
+                      cartTotal={cartTotal} 
+                      onCheckout={onCheckout} 
+                      onNavigateToAdmin={handleAdminNav} 
+                      onBack={handleBackToCart} 
+                      onSuccess={(id) => handleCheckoutSuccess(id)} 
+                    />
                   ) : (
                     <div className="p-4 space-y-4">
                       {cart.map(item => (
@@ -763,7 +869,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                       ))}
                       <div className="pt-4 border-t">
                         <div className="flex justify-between font-bold text-lg mb-4"><span>Total</span><span>₹{cartTotal}</span></div>
-                        <button onClick={() => setViewCheckout(true)} className={`w-full ${BRAND.primary} text-white py-4 rounded-xl font-bold`}>Checkout Securely <ArrowRight size={18} className="inline ml-2 text-[#c5a065]" /></button>
+                        <button onClick={() => navigate('/checkout')} className={`w-full ${BRAND.primary} text-white py-4 rounded-xl font-bold`}>Checkout Securely <ArrowRight size={18} className="inline ml-2 text-[#c5a065]" /></button>
                       </div>
                     </div>
                   )

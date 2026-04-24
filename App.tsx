@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Package, ShoppingCart, TrendingUp, Plus, Edit2, Trash2, Eye, X, User, MapPin, Phone, Mail, Database, Copy, Check, Info, Truck, LogOut, Search, BarChart3, Sparkles } from 'lucide-react';
 import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer } from 'recharts';
+import { BrowserRouter, Routes, Route, Navigate, Link, useNavigate, useParams, useLocation } from 'react-router-dom';
 import DashboardLayout from './components/DashboardLayout';
 import StatsCard from './components/StatsCard';
 import StoreFront from './components/StoreFront';
@@ -21,7 +22,9 @@ import {
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { PRODUCT_CATEGORIES } from './constants';
 
-const App = () => {
+const AppLogic = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [viewMode, setViewMode] = useState<'store' | 'admin'>('store');
   const [activeAdminTab, setActiveAdminTab] = useState('dashboard');
   const [showLoginModal, setShowLoginModal] = useState(false);
@@ -29,7 +32,7 @@ const App = () => {
   const [isVaultUnlocked, setIsVaultUnlocked] = useState(false);
   const [user, setUser] = useState<any>(null);
   
-  // -- REAL-TIME DATA --
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   
@@ -72,26 +75,30 @@ const App = () => {
     return () => unsubscribe();
   }, []);
 
-  // --- ORDER DATA (PRIVATE/ADMIN) ---
-  useEffect(() => {
-    if (isAuthenticated) {
-      const unsubscribe = subscribeToOrders(setOrders);
-      return () => unsubscribe();
-    } else {
-      // Guest logic: Load their specific orders from local history
-      const loadGuestOrders = async () => {
-        const ids = JSON.parse(localStorage.getItem('sopiq_my_orders_list') || '[]');
-        if (ids.length > 0) {
-          const fetched = await fetchOrdersByIds(ids);
-          setOrders(fetched);
-        } else {
-          setOrders([]);
-        }
-      };
-      loadGuestOrders();
-      return () => {};
-    }
-  }, [isAuthenticated]);
+    // --- ORDER DATA (PRIVATE/ADMIN) ---
+    useEffect(() => {
+      let isMounted = true;
+      if (isAuthenticated && user?.email === 'ashokkambali299@gmail.com') {
+        const unsubscribe = subscribeToOrders((newOrders) => {
+          if (isMounted) setOrders(newOrders);
+        });
+        return () => { isMounted = false; unsubscribe(); };
+      } else {
+        // Guest/Customer logic: Load their specific orders from local history
+        const loadGuestOrders = async () => {
+          const rawIds = localStorage.getItem('sopiq_my_orders_list');
+          const ids = rawIds ? JSON.parse(rawIds) : [];
+          if (ids.length > 0) {
+            const fetched = await fetchOrdersByIds(ids);
+            if (isMounted) setOrders(fetched);
+          } else {
+            if (isMounted) setOrders([]);
+          }
+        };
+        loadGuestOrders();
+        return () => { isMounted = false; };
+      }
+    }, [isAuthenticated, user]);
 
   useEffect(() => { localStorage.setItem('sopiq_cart', JSON.stringify(cart)); }, [cart]);
 
@@ -128,7 +135,7 @@ const App = () => {
     setCart(prev => prev.filter(item => item.cartId !== cartId));
   }, []);
 
-  const handleCheckout = useCallback(async (customer: Customer, paymentMethod: 'COD' | 'PREPAID') => {
+  const handleCheckout = useCallback(async (customer: Customer, paymentMethod: 'COD' | 'PREPAID'): Promise<string | undefined> => {
     const newOrderId = `ORD-${Math.floor(1000 + Math.random() * 9000)}`;
     const newOrder: Order = {
       id: newOrderId,
@@ -144,6 +151,12 @@ const App = () => {
 
     try {
       await addNewOrder(newOrder);
+      
+      // Optimistic update for guest users
+      if (!isAuthenticated) {
+        setOrders(prev => [newOrder, ...prev]);
+      }
+      
       setCart([]);
       
       try {
@@ -152,10 +165,11 @@ const App = () => {
         localStorage.setItem('sopiq_my_orders_list', JSON.stringify(myOrders));
       } catch (e) { console.error("History save error", e); }
 
+      return newOrderId;
     } catch (error: any) {
       alert("Order Failed: " + error.message);
+      return undefined;
     }
-
   }, [cart]);
 
   const getOrderDetail = useCallback((orderId: string) => orders.find(o => o.id === orderId || o.qikinkOrderId === orderId), [orders]);
@@ -394,7 +408,8 @@ Pincode: ${o.customer.pincode}`;
         {/* Data Grid Table */}
         <div className="bg-white rounded-[2rem] shadow-2xl shadow-[#0f3d3e]/5 border border-gray-100 overflow-hidden">
           <div className="overflow-x-auto custom-scrollbar">
-            <table className="min-w-full divide-y divide-gray-100">
+            {/* Desktop Table View */}
+            <table className="hidden md:table min-w-full divide-y divide-gray-100">
                 <thead className="bg-gray-50/50">
                   <tr>
                     <th className="px-8 py-5 text-left text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">Order / Customer</th>
@@ -455,6 +470,42 @@ Pincode: ${o.customer.pincode}`;
                   ))}
                 </tbody>
             </table>
+
+            {/* Mobile Cards View */}
+            <div className="md:hidden divide-y divide-gray-100">
+               {filteredOrders.map(o => (
+                 <div key={o.id} className="p-6 space-y-4 hover:bg-gray-50 transition-colors" onClick={() => setSelectedOrder(o)}>
+                    <div className="flex justify-between items-start">
+                       <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-gray-100 text-[#0f3d3e] flex items-center justify-center font-black">
+                             {o.customer.name[0]}
+                          </div>
+                          <div>
+                             <p className="text-sm font-black text-[#0f3d3e]">{o.customer.name}</p>
+                             <p className="text-[10px] font-bold text-gray-400 uppercase">{o.id}</p>
+                          </div>
+                       </div>
+                       <span className="text-sm font-black text-[#0f3d3e]">₹{o.totalAmount.toLocaleString()}</span>
+                    </div>
+                    <div className="flex justify-between items-center bg-gray-50 p-3 rounded-xl">
+                       <div className="flex flex-col">
+                          <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Status</span>
+                          <span className={`text-[10px] font-black uppercase mt-0.5 ${
+                             o.status === OrderStatus.DELIVERED ? 'text-green-600' :
+                             o.status === OrderStatus.CANCELLED ? 'text-red-600' :
+                             o.status === OrderStatus.SHIPPED ? 'text-blue-600' :
+                             'text-orange-600'
+                          }`}>{o.status}</span>
+                       </div>
+                       <div className="flex flex-col text-right">
+                          <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Method</span>
+                          <span className="text-[10px] font-black text-[#0f3d3e] mt-0.5">{o.paymentMethod}</span>
+                       </div>
+                       <button className="bg-[#0f3d3e] text-white p-2 rounded-lg"><Eye size={14}/></button>
+                    </div>
+                 </div>
+               ))}
+            </div>
             {filteredOrders.length === 0 && (
                <div className="py-20 flex flex-col items-center justify-center text-center">
                   <div className="w-20 h-20 bg-gray-50 rounded-full flex items-center justify-center mb-4 text-gray-300">
@@ -471,11 +522,15 @@ Pincode: ${o.customer.pincode}`;
   };
 
   const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {
+    setIsUpdatingStatus(true);
     try {
-      await updateOrderStatus(orderId, newStatus);
+      await updateOrderStatus(orderId, { status: newStatus });
       setSelectedOrder(prev => prev ? { ...prev, status: newStatus } : null);
     } catch (e) {
       console.error("Failed to update status:", e);
+      alert("Status Update Failed: " + (e as Error).message);
+    } finally {
+      setIsUpdatingStatus(false);
     }
   };
 
@@ -563,20 +618,25 @@ Pincode: ${o.customer.pincode}`;
                 {/* Mobile View List */}
                 <div className="md:hidden divide-y divide-gray-100">
                   {o.items.map((item, idx) => (
-                    <div key={idx} className="p-4 space-y-2">
-                       <div className="flex gap-3">
-                         <img src={item.imageUrl} className="w-12 h-12 rounded object-cover border" />
-                         <div className="flex-1">
-                           <div className="text-sm font-bold line-clamp-1">{item.productName}</div>
-                           <div className="flex justify-between text-xs mt-1">
-                             <span className="text-gray-500">Size: <span className="text-black font-bold">{item.size}</span></span>
-                             <span className="text-gray-500">Qty: <span className="text-black font-bold">{item.quantity}</span></span>
+                    <div key={idx} className="p-4 bg-gray-50/30">
+                       <div className="flex gap-4">
+                         <div className="relative">
+                            <img src={item.imageUrl} className="w-16 h-16 rounded-xl object-cover border-2 border-white shadow-sm" />
+                            <div className="absolute -top-2 -right-2 bg-[#0f3d3e] text-white w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black border-2 border-white">
+                               {item.quantity}
+                            </div>
+                         </div>
+                         <div className="flex-1 min-w-0">
+                           <div className="text-sm font-black text-[#0f3d3e] line-clamp-2 leading-tight">{item.productName}</div>
+                           <div className="flex items-center gap-3 mt-2">
+                             <div className="bg-white px-2 py-0.5 rounded border border-gray-100 text-[10px] font-black text-gray-500 uppercase tracking-tighter">Size: {item.size}</div>
+                             <div className="text-[10px] font-mono text-gray-400">#{item.sku?.split('-')[1] || item.sku}</div>
                            </div>
                          </div>
-                       </div>
-                       <div className="flex justify-between items-center pt-1">
-                          <span className="text-[10px] font-mono text-gray-400">SKU: {item.sku}</span>
-                          <span className="text-sm font-bold">₹{item.price * item.quantity}</span>
+                         <div className="text-right">
+                            <div className="text-sm font-black text-[#0f3d3e]">₹{item.price * item.quantity}</div>
+                            <div className="text-[10px] text-gray-400 font-bold">₹{item.price} x {item.quantity}</div>
+                         </div>
                        </div>
                     </div>
                   ))}
@@ -599,35 +659,53 @@ Pincode: ${o.customer.pincode}`;
           </div>
 
           {/* Footer Actions */}
-          <div className="p-4 border-t bg-gray-50 flex flex-wrap justify-end gap-3">
-             <button onClick={() => setSelectedOrder(null)} className="px-4 py-2 text-gray-600 font-medium hover:bg-gray-200 rounded-lg">Close</button>
+          <div className="p-6 border-t bg-gray-50 flex flex-wrap items-center justify-between gap-4">
+             <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-col bg-white border border-gray-200 p-2 px-3 rounded-xl shadow-sm">
+                  <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Order Status</span>
+                  <div className="flex items-center gap-2">
+                    <select 
+                      value={o.status}
+                      disabled={isUpdatingStatus}
+                      onChange={(e) => handleUpdateStatus(o.id, e.target.value as OrderStatus)}
+                      className="bg-transparent font-black text-xs text-[#0f3d3e] outline-none cursor-pointer disabled:opacity-50 appearance-none min-w-[120px]"
+                    >
+                      {Object.values(OrderStatus).map(status => (
+                        <option key={status} value={status}>{status.replace(/_/g, ' ')}</option>
+                      ))}
+                    </select>
+                    <div className="text-gray-400"><Eye size={10}/></div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col bg-white border border-gray-200 p-2 px-3 rounded-xl shadow-sm">
+                  <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Payment Status</span>
+                  <div className="flex items-center gap-2">
+                    <select 
+                      value={o.paymentStatus}
+                      disabled={isUpdatingStatus}
+                      onChange={async (e) => {
+                        setIsUpdatingStatus(true);
+                        try {
+                          await updateOrderStatus(o.id, { paymentStatus: e.target.value as any });
+                          setSelectedOrder(prev => prev ? { ...prev, paymentStatus: e.target.value as any } : null);
+                        } finally { setIsUpdatingStatus(false); }
+                      }}
+                      className="bg-transparent font-black text-xs text-[#0f3d3e] outline-none cursor-pointer disabled:opacity-50 appearance-none min-w-[100px]"
+                    >
+                      {['PENDING', 'PAID', 'FAILED'].map(ps => (
+                        <option key={ps} value={ps}>{ps}</option>
+                      ))}
+                    </select>
+                    <div className="text-gray-400"><Eye size={10}/></div>
+                  </div>
+                </div>
+                {isUpdatingStatus && <Loader2 size={16} className="animate-spin text-[#0f3d3e]"/>}
+             </div>
              
-             {o.status === OrderStatus.PENDING && (
-                 <button 
-                 onClick={() => handleUpdateStatus(o.id, OrderStatus.PAID)}
-                 className="bg-green-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-green-700"
-                 >
-                 Mark as Paid
-                 </button>
-             )}
-
-             {(o.status === OrderStatus.PENDING || o.status === OrderStatus.PAID || o.status === OrderStatus.PROCESSING) && (
-                 <button 
-                 onClick={() => handleUpdateStatus(o.id, OrderStatus.ORDERED)}
-                 className="border-2 border-[#0f3d3e] text-[#0f3d3e] px-4 py-2 rounded-lg font-bold hover:bg-[#0f3d3e] hover:text-white transition-colors"
-                 >
-                 Mark as Ordered (Qikink)
-                 </button>
-             )}
-
-             {o.status === OrderStatus.ORDERED && (
-                 <button 
-                 onClick={() => handleUpdateStatus(o.id, OrderStatus.SHIPPED)}
-                 className="bg-[#0f3d3e] text-[#c5a065] px-4 py-2 rounded-lg font-bold hover:bg-[#0a2b2c]"
-                 >
-                 Mark as Shipped
-                 </button>
-             )}
+             <div className="flex gap-2 w-full sm:w-auto mt-4 sm:mt-0">
+                <button onClick={() => setSelectedOrder(null)} className="flex-1 sm:flex-none px-6 py-3 text-gray-500 font-bold hover:bg-gray-200 rounded-xl transition-colors text-xs uppercase tracking-widest">Close</button>
+             </div>
           </div>
         </div>
       </div>
@@ -804,82 +882,102 @@ Pincode: ${o.customer.pincode}`;
     </div>
   );
 
-  if (viewMode === 'store') {
-    return (
-      <>
-        <StoreFront 
-          products={products} 
-          cart={cart} 
-          onAddToCart={handleAddToCart} 
-          onRemoveFromCart={handleRemoveFromCart} 
-          onCheckout={handleCheckout} 
-          onNavigateToAdmin={handleMerchantLoginRequest} 
-          onGetOrderDetail={getOrderDetail} 
-          onGetMyOrders={getMyOrders}
-          whatsappNumber={settingsKeys.whatsappNumber}
-          whatsappChannel={settingsKeys.whatsappChannel}
-        />
-        <AdminLogin 
-          isOpen={showLoginModal} 
-          onClose={() => setShowLoginModal(false)} 
-          onLogin={() => { 
-            setIsVaultUnlocked(true); 
-            setShowLoginModal(false); 
-            setViewMode('admin'); 
-          }} 
-        />
-      </>
-    );
-  }
+  const renderStore = () => (
+    <>
+      <StoreFront 
+        products={products} 
+        cart={cart} 
+        onAddToCart={handleAddToCart} 
+        onRemoveFromCart={handleRemoveFromCart} 
+        onCheckout={handleCheckout} 
+        onNavigateToAdmin={handleMerchantLoginRequest} 
+        onGetOrderDetail={getOrderDetail} 
+        onGetMyOrders={getMyOrders}
+        whatsappNumber={settingsKeys.whatsappNumber}
+        whatsappChannel={settingsKeys.whatsappChannel}
+      />
+      <AdminLogin 
+        isOpen={showLoginModal} 
+        onClose={() => setShowLoginModal(false)} 
+        onLogin={() => { 
+          setIsVaultUnlocked(true); 
+          setShowLoginModal(false); 
+          navigate('/admin');
+        }} 
+      />
+    </>
+  );
 
   return (
-    <DashboardLayout 
-      activeTab={activeAdminTab} 
-      setActiveTab={setActiveAdminTab} 
-      onLogout={handleLogout}
-      userEmail={user?.email}
-    >
-      <div className="flex justify-between items-center mb-4 lg:hidden">
-         <div className={`text-xs px-2 py-1 rounded border flex items-center gap-1 bg-green-100 text-green-800 border-green-200`}>
-            <div className={`w-2 h-2 rounded-full bg-green-600 animate-pulse`}></div>
-            Live
-         </div>
-      </div>
-      {isProductFormOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white p-6 rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto animate-in zoom-in-95">
-             <form onSubmit={handleSaveProduct} className="space-y-4">
-               <h3 className="font-bold text-lg text-[#0f3d3e]">{editingProduct ? 'Edit' : 'Add'} Product</h3>
-               <input name="title" defaultValue={editingProduct?.title} placeholder="Product Title" required className="w-full border p-2 rounded focus:ring-2 focus:ring-[#0f3d3e] outline-none" />
-               <textarea name="description" defaultValue={editingProduct?.description} placeholder="Description" required className="w-full border p-2 rounded h-24 focus:ring-2 focus:ring-[#0f3d3e] outline-none" />
-               <div className="grid grid-cols-2 gap-4">
-                 <input name="price" type="number" defaultValue={editingProduct?.price} placeholder="Price (₹)" required className="w-full border p-2 rounded" />
-                 <select name="category" defaultValue={editingProduct?.category} className="w-full border p-2 rounded">
-                    {PRODUCT_CATEGORIES.map(cat => <option key={cat} value={cat}>{cat}</option>)}
-                 </select>
+    <Routes>
+      <Route path="/" element={renderStore()} />
+      <Route path="/product/:productId" element={renderStore()} />
+      <Route path="/cart" element={renderStore()} />
+      <Route path="/checkout" element={renderStore()} />
+      <Route path="/track" element={renderStore()} />
+      <Route path="/my-orders" element={renderStore()} />
+      <Route path="/admin" element={
+        isAuthenticated && isVaultUnlocked ? (
+          <DashboardLayout 
+            activeTab={activeAdminTab} 
+            setActiveTab={setActiveAdminTab} 
+            onLogout={handleLogout}
+            userEmail={user?.email}
+          >
+            <div className="flex justify-between items-center mb-4 lg:hidden">
+               <div className={`text-xs px-2 py-1 rounded border flex items-center gap-1 bg-green-100 text-green-800 border-green-200`}>
+                  <div className={`w-2 h-2 rounded-full bg-green-600 animate-pulse`}></div>
+                  Live
                </div>
-               <div className="p-3 bg-gray-50 rounded-lg border">
-                  <label className="text-xs font-bold text-gray-500 uppercase block mb-2">Variants (Store SKU)</label>
-                  <p className="text-xs text-blue-600 mb-2">Copy "Store SKU" from Qikink for each size.</p>
-                  <div className="grid grid-cols-3 gap-2">{['S','M','L','XL','XXL'].map(s => <input key={s} name={`sku_${s}`} defaultValue={editingProduct?.variants?.[s]} placeholder={`${s} SKU`} className="border p-2 text-sm rounded w-full" />)}</div>
-               </div>
-               <div>
-                 <label className="text-xs font-bold text-gray-500 uppercase block mb-2">Images</label>
-                 <div className="flex gap-2 flex-wrap mb-2">{productImages.map((img, i) => <img key={i} src={img} className="w-16 h-16 object-cover rounded border"/>)}</div>
-                 <input type="file" multiple onChange={handleImageUpload} className="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-[#0f3d3e]/10 file:text-[#0f3d3e] hover:file:bg-[#0f3d3e]/20" />
-               </div>
-               <div className="flex justify-end gap-2 pt-4 border-t"><button type="button" onClick={() => setIsProductFormOpen(false)} className="text-gray-500 font-medium px-4">Cancel</button><button type="submit" className="bg-[#0f3d3e] text-white px-6 py-2 rounded-lg font-bold">Save Product</button></div>
-             </form>
-          </div>
-        </div>
-      )}
-      {selectedOrder && renderOrderDetailsModal()}
-      {activeAdminTab === 'dashboard' && renderDashboard()}
-      {activeAdminTab === 'orders' && renderOrders()}
-      {activeAdminTab === 'products' && renderProducts()}
-      {activeAdminTab === 'ai-tools' && renderAIStudio()}
-      {activeAdminTab === 'settings' && renderSettings()}
-    </DashboardLayout>
+            </div>
+            {isProductFormOpen && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+                <div className="bg-white p-6 rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto animate-in zoom-in-95">
+                   <form onSubmit={handleSaveProduct} className="space-y-4">
+                     <h3 className="font-bold text-lg text-[#0f3d3e]">{editingProduct ? 'Edit' : 'Add'} Product</h3>
+                     <input name="title" defaultValue={editingProduct?.title} placeholder="Product Title" required className="w-full border p-2 rounded focus:ring-2 focus:ring-[#0f3d3e] outline-none" />
+                     <textarea name="description" defaultValue={editingProduct?.description} placeholder="Description" required className="w-full border p-2 rounded h-24 focus:ring-2 focus:ring-[#0f3d3e] outline-none" />
+                     <div className="grid grid-cols-2 gap-4">
+                       <input name="price" type="number" defaultValue={editingProduct?.price} placeholder="Price (₹)" required className="w-full border p-2 rounded" />
+                       <select name="category" defaultValue={editingProduct?.category} className="w-full border p-2 rounded">
+                          {PRODUCT_CATEGORIES.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                       </select>
+                     </div>
+                     <div className="p-3 bg-gray-50 rounded-lg border">
+                        <label className="text-xs font-bold text-gray-500 uppercase block mb-2">Variants (Store SKU)</label>
+                        <p className="text-xs text-blue-600 mb-2">Copy "Store SKU" from Qikink for each size.</p>
+                        <div className="grid grid-cols-3 gap-2">{['S','M','L','XL','XXL'].map(s => <input key={s} name={`sku_${s}`} defaultValue={editingProduct?.variants?.[s]} placeholder={`${s} SKU`} className="border p-2 text-sm rounded w-full" />)}</div>
+                     </div>
+                     <div>
+                       <label className="text-xs font-bold text-gray-500 uppercase block mb-2">Images</label>
+                       <div className="flex gap-2 flex-wrap mb-2">{productImages.map((img, i) => <img key={i} src={img} className="w-16 h-16 object-cover rounded border"/>)}</div>
+                       <input type="file" multiple onChange={handleImageUpload} className="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-[#0f3d3e]/10 file:text-[#0f3d3e] hover:file:bg-[#0f3d3e]/20" />
+                     </div>
+                     <div className="flex justify-end gap-2 pt-4 border-t"><button type="button" onClick={() => setIsProductFormOpen(false)} className="text-gray-500 font-medium px-4">Cancel</button><button type="submit" className="bg-[#0f3d3e] text-white px-6 py-2 rounded-lg font-bold">Save Product</button></div>
+                   </form>
+                </div>
+              </div>
+            )}
+            {selectedOrder && renderOrderDetailsModal()}
+            {activeAdminTab === 'dashboard' && renderDashboard()}
+            {activeAdminTab === 'orders' && renderOrders()}
+            {activeAdminTab === 'products' && renderProducts()}
+            {activeAdminTab === 'ai-tools' && renderAIStudio()}
+            {activeAdminTab === 'settings' && renderSettings()}
+          </DashboardLayout>
+        ) : (
+          <Navigate to="/" replace />
+        )
+      } />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 };
+
+const App = () => (
+  <BrowserRouter>
+    <AppLogic />
+  </BrowserRouter>
+);
+
 export default App;
