@@ -14,9 +14,13 @@ export interface Product {
   title: string;
   description: string;
   price: number;
+  originalPrice?: number;
+  availableSizes?: string[];
   variants: Record<string, string>; // Maps Size (S, M, L) to Qikink Store SKU
   images: string[];
   category: string;
+  stockStatus?: 'in_stock' | 'out_of_stock' | 'low_stock';
+  badge?: string;
 }
 
 export interface Customer {

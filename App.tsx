@@ -102,6 +102,11 @@ const AppLogic = () => {
 
   useEffect(() => { localStorage.setItem('sopiq_cart', JSON.stringify(cart)); }, [cart]);
 
+  // Scroll to top on navigation/view change
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname, viewMode, activeAdminTab]);
+
   const [isProductFormOpen, setIsProductFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [productImages, setProductImages] = useState<string[]>([]);
@@ -196,12 +201,23 @@ const AppLogic = () => {
     const variants: Record<string, string> = {};
     ['S', 'M', 'L', 'XL', 'XXL'].forEach(size => { const skuVal = formData.get(`sku_${size}`) as string; if (skuVal) variants[size] = skuVal; });
 
+    const availableSizes: string[] = [];
+    ['S', 'M', 'L', 'XL', 'XXL'].forEach(s => {
+      if (formData.get(`size_${s}`) === 'on') availableSizes.push(s);
+    });
+
     const productData: Product = {
       id: editingProduct ? editingProduct.id : `p${Date.now()}`,
       title: formData.get('title') as string,
       description: formData.get('description') as string,
       price: Number(formData.get('price')),
-      variants, images: finalImages, category: formData.get('category') as string,
+      originalPrice: Number(formData.get('originalPrice')) || undefined,
+      availableSizes,
+      variants: variants,
+      images: finalImages,
+      category: formData.get('category') as string,
+      stockStatus: formData.get('stockStatus') as any,
+      badge: formData.get('badge') as string,
     };
 
     try {
@@ -521,14 +537,14 @@ Pincode: ${o.customer.pincode}`;
     );
   };
 
-  const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {
+  const handleUpdateStatus = async (orderId: string, updates: Partial<Order>) => {
     setIsUpdatingStatus(true);
     try {
-      await updateOrderStatus(orderId, { status: newStatus });
-      setSelectedOrder(prev => prev ? { ...prev, status: newStatus } : null);
+      await updateOrderStatus(orderId, updates);
+      setSelectedOrder(prev => prev ? { ...prev, ...updates } : null);
     } catch (e) {
-      console.error("Failed to update status:", e);
-      alert("Status Update Failed: " + (e as Error).message);
+      console.error("Failed to update order:", e);
+      alert("Update Failed: " + (e as Error).message);
     } finally {
       setIsUpdatingStatus(false);
     }
@@ -581,6 +597,22 @@ Pincode: ${o.customer.pincode}`;
                      {copiedAddress ? <Check size={14}/> : <Copy size={14}/>} {copiedAddress ? 'Copied' : 'Copy'}
                   </button>
                </div>
+            </div>
+
+            {/* Tracking URL Input */}
+            <div className="bg-[#c5a065]/10 p-5 rounded-2xl border border-[#c5a065]/20">
+               <label className="text-[10px] font-black text-[#0f3d3e] uppercase tracking-widest mb-2 block">Shipment Tracking URL</label>
+               <div className="flex gap-2">
+                 <input 
+                   type="text" 
+                   placeholder="Paste tracking link here (e.g. shiprocket, delhivery)" 
+                   defaultValue={o.trackingUrl || ''}
+                   onBlur={(e) => handleUpdateStatus(o.id, { trackingUrl: e.target.value })}
+                   className="flex-1 bg-white border border-gray-200 p-3 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#0f3d3e]/20"
+                 />
+                 <button className="bg-[#0f3d3e] text-white px-4 rounded-xl"><Check size={18}/></button>
+               </div>
+               <p className="text-[9px] text-[#0f3d3e]/50 font-bold uppercase mt-2">Changes are saved automatically when you click outside the field.</p>
             </div>
 
             {/* Items */}
@@ -653,7 +685,8 @@ Pincode: ${o.customer.pincode}`;
                 <ol className="list-decimal list-inside text-sm text-blue-800 space-y-1">
                     <li>Copy the address above.</li>
                     <li>Go to Qikink.com and place the order manually.</li>
-                    <li>Once done, click <strong>"Mark as Processing"</strong> below.</li>
+                    <li>Once done, and you get tracking URL, paste it in the field above.</li>
+                    <li>Update status to <strong>"Shipped"</strong> below.</li>
                 </ol>
             </div>
           </div>
@@ -667,7 +700,7 @@ Pincode: ${o.customer.pincode}`;
                     <select 
                       value={o.status}
                       disabled={isUpdatingStatus}
-                      onChange={(e) => handleUpdateStatus(o.id, e.target.value as OrderStatus)}
+                      onChange={(e) => handleUpdateStatus(o.id, { status: e.target.value as OrderStatus })}
                       className="bg-transparent font-black text-xs text-[#0f3d3e] outline-none cursor-pointer disabled:opacity-50 appearance-none min-w-[120px]"
                     >
                       {Object.values(OrderStatus).map(status => (
@@ -684,13 +717,7 @@ Pincode: ${o.customer.pincode}`;
                     <select 
                       value={o.paymentStatus}
                       disabled={isUpdatingStatus}
-                      onChange={async (e) => {
-                        setIsUpdatingStatus(true);
-                        try {
-                          await updateOrderStatus(o.id, { paymentStatus: e.target.value as any });
-                          setSelectedOrder(prev => prev ? { ...prev, paymentStatus: e.target.value as any } : null);
-                        } finally { setIsUpdatingStatus(false); }
-                      }}
+                      onChange={(e) => handleUpdateStatus(o.id, { paymentStatus: e.target.value as any })}
                       className="bg-transparent font-black text-xs text-[#0f3d3e] outline-none cursor-pointer disabled:opacity-50 appearance-none min-w-[100px]"
                     >
                       {['PENDING', 'PAID', 'FAILED'].map(ps => (
@@ -748,10 +775,18 @@ Pincode: ${o.customer.pincode}`;
                   <div className="mt-8 pt-6 border-t border-gray-50 flex justify-between items-center">
                      <div className="flex flex-col">
                         <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Base Price</span>
-                        <span className="text-2xl font-black text-[#0f3d3e]">₹{p.price.toLocaleString()}</span>
+                        <div className="flex items-center gap-2">
+                           <span className="text-2xl font-black text-[#0f3d3e]">₹{p.price.toLocaleString()}</span>
+                           {p.originalPrice && <span className="text-xs text-gray-400 line-through">₹{p.originalPrice}</span>}
+                        </div>
                      </div>
-                     <div className="bg-green-50 px-3 py-1 rounded-lg">
-                        <span className="text-[10px] font-black text-green-600 uppercase tracking-widest italic">In Stock</span>
+                     <div className="flex flex-col items-end">
+                        <div className="bg-green-50 px-3 py-1 rounded-lg">
+                           <span className="text-[10px] font-black text-green-600 uppercase tracking-widest italic">In Stock</span>
+                        </div>
+                        {p.availableSizes && p.availableSizes.length > 0 && (
+                          <span className="text-[8px] font-black text-gray-300 uppercase tracking-widest mt-1">{p.availableSizes.join(', ')}</span>
+                        )}
                      </div>
                   </div>
                </div>
@@ -916,6 +951,11 @@ Pincode: ${o.customer.pincode}`;
       <Route path="/checkout" element={renderStore()} />
       <Route path="/track" element={renderStore()} />
       <Route path="/my-orders" element={renderStore()} />
+      <Route path="/shipping" element={renderStore()} />
+      <Route path="/returns" element={renderStore()} />
+      <Route path="/contact" element={renderStore()} />
+      <Route path="/size-guide" element={renderStore()} />
+      <Route path="/about" element={renderStore()} />
       <Route path="/admin" element={
         isAuthenticated && isVaultUnlocked ? (
           <DashboardLayout 
@@ -938,13 +978,53 @@ Pincode: ${o.customer.pincode}`;
                      <input name="title" defaultValue={editingProduct?.title} placeholder="Product Title" required className="w-full border p-2 rounded focus:ring-2 focus:ring-[#0f3d3e] outline-none" />
                      <textarea name="description" defaultValue={editingProduct?.description} placeholder="Description" required className="w-full border p-2 rounded h-24 focus:ring-2 focus:ring-[#0f3d3e] outline-none" />
                      <div className="grid grid-cols-2 gap-4">
-                       <input name="price" type="number" defaultValue={editingProduct?.price} placeholder="Price (₹)" required className="w-full border p-2 rounded" />
-                       <select name="category" defaultValue={editingProduct?.category} className="w-full border p-2 rounded">
-                          {PRODUCT_CATEGORIES.map(cat => <option key={cat} value={cat}>{cat}</option>)}
-                       </select>
+                       <div className="space-y-1">
+                          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Current Price (₹)</label>
+                          <input name="price" type="number" defaultValue={editingProduct?.price} placeholder="Price (₹)" required className="w-full border p-2 rounded focus:ring-2 focus:ring-[#0f3d3e] outline-none" />
+                       </div>
+                       <div className="space-y-1">
+                          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Original Price (₹) - For Offer</label>
+                          <input name="originalPrice" type="number" defaultValue={editingProduct?.originalPrice} placeholder="Original Price (₹)" className="w-full border p-2 rounded focus:ring-2 focus:ring-[#0f3d3e] outline-none" />
+                       </div>
+                     </div>
+                     <div className="grid grid-cols-2 gap-4">
+                       <div className="space-y-1">
+                          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Stock Status</label>
+                          <select name="stockStatus" defaultValue={editingProduct?.stockStatus || 'in_stock'} className="w-full border p-2 rounded focus:ring-2 focus:ring-[#0f3d3e] outline-none text-sm">
+                             <option value="in_stock">In Stock</option>
+                             <option value="low_stock">Low Stock</option>
+                             <option value="out_of_stock">Out of Stock</option>
+                          </select>
+                       </div>
+                       <div className="space-y-1">
+                          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Special Badge</label>
+                          <input name="badge" defaultValue={editingProduct?.badge} placeholder="e.g. Best Seller" className="w-full border p-2 rounded focus:ring-2 focus:ring-[#0f3d3e] outline-none text-sm" />
+                       </div>
+                     </div>
+                     <div className="space-y-1">
+                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Category</label>
+                        <select name="category" defaultValue={editingProduct?.category} className="w-full border p-2 rounded focus:ring-2 focus:ring-[#0f3d3e] outline-none">
+                           {PRODUCT_CATEGORIES.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                        </select>
                      </div>
                      <div className="p-3 bg-gray-50 rounded-lg border">
-                        <label className="text-xs font-bold text-gray-500 uppercase block mb-2">Variants (Store SKU)</label>
+                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-2">Available Sizes</label>
+                        <div className="flex flex-wrap gap-4">
+                           {['S', 'M', 'L', 'XL', 'XXL'].map(s => (
+                             <label key={s} className="flex items-center gap-2 cursor-pointer group">
+                               <input 
+                                 type="checkbox" 
+                                 name={`size_${s}`} 
+                                 defaultChecked={editingProduct ? editingProduct.availableSizes?.includes(s) : true}
+                                 className="w-4 h-4 rounded border-gray-300 text-[#0f3d3e] focus:ring-[#0f3d3e]"
+                               />
+                               <span className="text-xs font-bold text-gray-600 group-hover:text-[#0f3d3e]">{s}</span>
+                             </label>
+                           ))}
+                        </div>
+                     </div>
+                     <div className="p-3 bg-gray-50 rounded-lg border">
+                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-2">SKU Mapping (Qikink)</label>
                         <p className="text-xs text-blue-600 mb-2">Copy "Store SKU" from Qikink for each size.</p>
                         <div className="grid grid-cols-3 gap-2">{['S','M','L','XL','XXL'].map(s => <input key={s} name={`sku_${s}`} defaultValue={editingProduct?.variants?.[s]} placeholder={`${s} SKU`} className="border p-2 text-sm rounded w-full" />)}</div>
                      </div>
