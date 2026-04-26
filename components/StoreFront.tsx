@@ -4,7 +4,7 @@ import { useNavigate, useParams, useLocation, Link } from 'react-router-dom';
 import { 
   ShoppingCart, Star, X, Plus, Minus, ArrowRight, ShieldCheck, CreditCard, Banknote, Loader2, Lock, ShoppingBag, Truck, Phone, Mail, RotateCcw, Menu, ChevronRight, Package, Share2, Heart, Zap, AlertCircle, Clock, MapPin, MessageCircle, Video, CheckCircle, Printer, Download, User, Instagram, ArrowLeft, Search, Maximize2, Columns as Pinterest
 } from 'lucide-react';
-import { Product, CartItem, Customer, Order } from '../types';
+import { Product, CartItem, Customer, Order, OrderStatus } from '../types';
 import { initiatePayment } from '../services/paymentService';
 import SopiqLogo from './SopiqLogo';
 import { PRODUCT_CATEGORIES } from '../constants';
@@ -14,6 +14,7 @@ interface StoreFrontProps {
   onAddToCart: (product: Product, quantity: number, size: string) => void;
   cart: CartItem[];
   onRemoveFromCart: (cartId: string) => void;
+  onUpdateCartQuantity: (cartId: string, delta: number) => void;
   onCheckout: (customer: Customer, paymentMethod: 'COD' | 'PREPAID') => void;
   onNavigateToAdmin: () => void;
   onGetOrderDetail: (orderId: string) => Order | undefined;
@@ -666,7 +667,7 @@ const Header = memo(({ cartCount, onMenuOpen, showBack, onBack, onSearchToggle, 
 
 // --- Main StoreFront Component ---
 
-const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, onRemoveFromCart, onCheckout, onNavigateToAdmin, onGetOrderDetail, onGetMyOrders, whatsappNumber, whatsappChannel }) => {
+const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, onRemoveFromCart, onUpdateCartQuantity, onCheckout, onNavigateToAdmin, onGetOrderDetail, onGetMyOrders, whatsappNumber, whatsappChannel }) => {
   const navigate = useNavigate();
   const { productId } = useParams();
   const location = useLocation();
@@ -927,9 +928,9 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
           {[
-            { title: "The Art of Minimalist Fashion", date: "April 15, 2024", img: "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&q=80&w=800", excerpt: "Discover why less is more in the modern wardrobe. We explore the curated lifestyle." },
-            { title: "Why Bio-washed Cotton Matters", date: "April 10, 2024", img: "https://images.unsplash.com/photo-1523381210434-271e8be1f52b?auto=format&fit=crop&q=80&w=800", excerpt: "The secret behind our ultra-soft feel. Hint: It's all in the enzyme treatment." },
-            { title: "SOPIC: Behind the Design", date: "April 05, 2024", img: "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&q=80&w=800", excerpt: "Meet the creators bringing your favorite prints to life. A peek into our studio." }
+            { title: "The Art of Minimalist Fashion", date: "April 15, 2026", img: "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&q=80&w=800", excerpt: "Discover why less is more in the modern wardrobe. We explore the curated lifestyle." },
+            { title: "Why Bio-washed Cotton Matters", date: "April 10, 2026", img: "https://images.unsplash.com/photo-1523381210434-271e8be1f52b?auto=format&fit=crop&q=80&w=800", excerpt: "The secret behind our ultra-soft feel. Hint: It's all in the enzyme treatment." },
+            { title: "SOPIQ: Behind the Design", date: "April 05, 2026", img: "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&q=80&w=800", excerpt: "Meet the creators bringing your favorite prints to life. A peek into our studio." }
           ].map((post, i) => (
             <div key={i} onClick={() => setActiveJournalPost(post)} className="group cursor-pointer">
               <div className="aspect-[16/10] overflow-hidden rounded-2xl mb-4 shadow-lg ring-1 ring-black/5">
@@ -957,10 +958,10 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
               <div>
                 <h4 className="font-black text-[#c5a065] uppercase tracking-widest text-xs mb-6">Explore</h4>
                 <ul className="space-y-4 text-xs font-bold uppercase tracking-widest text-white/40">
-                  <li onClick={() => navigate('/track')} className="cursor-pointer hover:text-white transition-colors">Track Status</li>
-                  <li onClick={() => navigate('/my-orders')} className="cursor-pointer hover:text-[#c5a065] transition-colors text-[#c5a065]">My History</li>
-                  <li onClick={() => navigate('/shipping')} className="cursor-pointer hover:text-white transition-colors">Shipping</li>
-                  <li onClick={() => navigate('/about')} className="cursor-pointer hover:text-white transition-colors">About Us</li>
+                  <li onClick={() => { setIsMenuOpen(false); navigate('/track', { replace: true }); }} className="cursor-pointer hover:text-white transition-colors">Track Status</li>
+                  <li onClick={() => { setIsMenuOpen(false); navigate('/my-orders', { replace: true }); }} className="cursor-pointer hover:text-[#c5a065] transition-colors text-[#c5a065]">My History</li>
+                  <li onClick={() => { setIsMenuOpen(false); navigate('/shipping', { replace: true }); }} className="cursor-pointer hover:text-white transition-colors">Shipping</li>
+                  <li onClick={() => { setIsMenuOpen(false); navigate('/about', { replace: true }); }} className="cursor-pointer hover:text-white transition-colors">About Us</li>
                 </ul>
               </div>
               <div>
@@ -977,10 +978,10 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
             <div>
                <h4 className="font-black text-[#c5a065] uppercase tracking-widest text-xs mb-6">Newsletter</h4>
                <p className="text-xs text-white/40 mb-4 font-bold">Get 10% off your next purchase.</p>
-               <div className="flex gap-2">
-                 <input type="email" placeholder="YOUR@EMAIL.COM" className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-black uppercase tracking-widest outline-none focus:border-[#c5a065] transition-colors" />
-                 <button className="bg-[#c5a065] text-[#0f3d3e] p-3 rounded-xl hover:scale-105 transition-all"><ArrowRight size={20}/></button>
-               </div>
+               <form onSubmit={(e) => { e.preventDefault(); showNotification("Thank you for subscribing!"); }} className="flex gap-2">
+                 <input type="email" required placeholder="YOUR@EMAIL.COM" className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-black uppercase tracking-widest outline-none focus:border-[#c5a065] transition-colors" />
+                 <button type="submit" className="bg-[#c5a065] text-[#0f3d3e] p-3 rounded-xl hover:scale-105 transition-all"><ArrowRight size={20}/></button>
+               </form>
             </div>
         </div>
         <div className="max-w-7xl mx-auto px-4 pt-12 border-t border-white/5 flex flex-col md:flex-row justify-between items-center gap-6">
@@ -1109,7 +1110,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                       <ShieldCheck size={16} /> <span>7 Day Replacement Guarantee</span>
                    </div>
                    <div className="flex items-center gap-2 text-[#c5a065] font-black text-[10px] uppercase tracking-widest">
-                      <Star size={16} className="fill-[#c5a065]" /> <span>Trusted by 100+ customers</span>
+                      <Star size={16} className="fill-[#c5a065]" /> <span>Trusted by 1000+ customers</span>
                    </div>
                  </div>
               </div>
@@ -1156,7 +1157,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                  </div>
                  <div>
                     <p className="font-black text-[#c5a065] text-sm uppercase tracking-widest">7-Day Easy Returns</p>
-                    <p className="text-[10px] text-white/50 mt-1 font-bold leading-relaxed">Changed your mind or received a defect? We'll replace it within 7 days. Professional Support Included.</p>
+                    <p className="text-[10px] text-white/50 mt-1 font-bold leading-relaxed">received a defect or damaged? Report within 7 days. Professional Support Included.</p>
                  </div>
               </div>
 
@@ -1249,30 +1250,26 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                              </div>
                              <p className="text-xs font-semibold text-gray-400 mt-1 uppercase tracking-wider">Size: {item.size}</p>
                              
-                             <div className="mt-auto flex justify-between items-end">
-                                <div className="flex items-center bg-gray-50 border border-gray-100 rounded-lg p-1">
-                                   <button 
-                                      onClick={() => {
-                                        const currentItem = cart.find(i => i.cartId === item.cartId);
-                                        if (currentItem && currentItem.quantity > 1) {
-                                          // Note: actual implementation of quantity change update missing in snippet context, 
-                                          // but for now we follow removal pattern or just leave it as view.
-                                          // Ideally this would hit a service.
-                                        }
-                                      }}
-                                      className="w-6 h-6 flex items-center justify-center text-gray-400 hover:text-gray-900"
-                                   >
-                                      <Minus size={12} />
-                                   </button>
-                                   <span className="w-8 text-center text-xs font-bold text-gray-900">{item.quantity}</span>
-                                   <button 
-                                      className="w-6 h-6 flex items-center justify-center text-gray-400 hover:text-gray-900"
-                                   >
-                                      <Plus size={12} />
-                                   </button>
-                                </div>
-                                <div className="text-lg font-bold text-[#0f3d3e]">₹{item.price * item.quantity}</div>
-                             </div>
+                                 <div className="mt-auto flex justify-between items-end">
+                                    <div className="flex items-center bg-gray-50 border border-gray-100 rounded-lg p-1">
+                                       <button 
+                                          onClick={() => onUpdateCartQuantity(item.cartId, -1)}
+                                          className="w-10 h-10 flex items-center justify-center text-gray-400 hover:text-gray-900 transition-colors"
+                                          aria-label="Decrease quantity"
+                                       >
+                                          <Minus size={16} />
+                                       </button>
+                                       <span className="w-8 text-center text-base font-black text-[#0f3d3e]">{item.quantity}</span>
+                                       <button 
+                                          onClick={() => onUpdateCartQuantity(item.cartId, 1)}
+                                          className="w-10 h-10 flex items-center justify-center text-gray-400 hover:text-gray-900 transition-colors"
+                                          aria-label="Increase quantity"
+                                       >
+                                          <Plus size={16} />
+                                       </button>
+                                    </div>
+                                    <div className="text-lg font-bold text-[#0f3d3e]">₹{item.price * item.quantity}</div>
+                                 </div>
                           </div>
                        </div>
                     ))}

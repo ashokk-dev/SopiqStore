@@ -140,6 +140,14 @@ const AppLogic = () => {
     setCart(prev => prev.filter(item => item.cartId !== cartId));
   }, []);
 
+  const handleUpdateCartQuantity = useCallback((cartId: string, delta: number) => {
+    setCart(prev => prev.map(item => 
+      item.cartId === cartId 
+        ? { ...item, quantity: Math.max(1, item.quantity + delta) }
+        : item
+    ));
+  }, []);
+
   const handleCheckout = useCallback(async (customer: Customer, paymentMethod: 'COD' | 'PREPAID'): Promise<string | undefined> => {
     const newOrderId = `ORD-${Math.floor(1000 + Math.random() * 9000)}`;
     const newOrder: Order = {
@@ -602,16 +610,27 @@ Pincode: ${o.customer.pincode}`;
             {/* Tracking URL Input */}
             <div className="bg-[#c5a065]/10 p-5 rounded-2xl border border-[#c5a065]/20">
                <label className="text-[10px] font-black text-[#0f3d3e] uppercase tracking-widest mb-2 block">Shipment Tracking URL</label>
-               <div className="flex gap-2">
-                 <input 
-                   type="text" 
-                   placeholder="Paste tracking link here (e.g. shiprocket, delhivery)" 
-                   defaultValue={o.trackingUrl || ''}
-                   onBlur={(e) => handleUpdateStatus(o.id, { trackingUrl: e.target.value })}
-                   className="flex-1 bg-white border border-gray-200 p-3 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#0f3d3e]/20"
-                 />
-                 <button className="bg-[#0f3d3e] text-white px-4 rounded-xl"><Check size={18}/></button>
-               </div>
+                <div className="flex gap-2">
+                  <input 
+                    id="trackingUrlInput"
+                    type="text" 
+                    placeholder="Paste tracking link here (e.g. shiprocket, delhivery)" 
+                    defaultValue={o.trackingUrl || ''}
+                    onBlur={(e) => handleUpdateStatus(o.id, { trackingUrl: e.target.value })}
+                    className="flex-1 bg-white border border-gray-200 p-3 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#0f3d3e]/20"
+                  />
+              <button 
+                type="button" 
+                onClick={() => {
+                  const input = document.getElementById('trackingUrlInput') as HTMLInputElement;
+                  if (input && !isUpdatingStatus) handleUpdateStatus(o.id || '', { trackingUrl: input.value });
+                }}
+                disabled={isUpdatingStatus}
+                className="bg-[#0f3d3e] text-white px-4 rounded-xl hover:bg-[#0a2b2c] transition-colors disabled:opacity-50"
+              >
+                {isUpdatingStatus ? <Loader2 size={18} className="animate-spin" /> : <Check size={18}/>}
+              </button>
+                </div>
                <p className="text-[9px] text-[#0f3d3e]/50 font-bold uppercase mt-2">Changes are saved automatically when you click outside the field.</p>
             </div>
 
@@ -700,7 +719,10 @@ Pincode: ${o.customer.pincode}`;
                     <select 
                       value={o.status}
                       disabled={isUpdatingStatus}
-                      onChange={(e) => handleUpdateStatus(o.id, { status: e.target.value as OrderStatus })}
+                      onChange={(e) => {
+                        const newStatus = e.target.value as OrderStatus;
+                        if (newStatus && o.id) handleUpdateStatus(o.id, { status: newStatus });
+                      }}
                       className="bg-transparent font-black text-xs text-[#0f3d3e] outline-none cursor-pointer disabled:opacity-50 appearance-none min-w-[120px]"
                     >
                       {Object.values(OrderStatus).map(status => (
@@ -924,6 +946,7 @@ Pincode: ${o.customer.pincode}`;
         cart={cart} 
         onAddToCart={handleAddToCart} 
         onRemoveFromCart={handleRemoveFromCart} 
+        onUpdateCartQuantity={handleUpdateCartQuantity}
         onCheckout={handleCheckout} 
         onNavigateToAdmin={handleMerchantLoginRequest} 
         onGetOrderDetail={getOrderDetail} 
@@ -1029,10 +1052,26 @@ Pincode: ${o.customer.pincode}`;
                         <div className="grid grid-cols-3 gap-2">{['S','M','L','XL','XXL'].map(s => <input key={s} name={`sku_${s}`} defaultValue={editingProduct?.variants?.[s]} placeholder={`${s} SKU`} className="border p-2 text-sm rounded w-full" />)}</div>
                      </div>
                      <div>
-                       <label className="text-xs font-bold text-gray-500 uppercase block mb-2">Images</label>
-                       <div className="flex gap-2 flex-wrap mb-2">{productImages.map((img, i) => <img key={i} src={img} className="w-16 h-16 object-cover rounded border"/>)}</div>
-                       <input type="file" multiple onChange={handleImageUpload} className="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-[#0f3d3e]/10 file:text-[#0f3d3e] hover:file:bg-[#0f3d3e]/20" />
-                     </div>
+                        <label className="text-xs font-bold text-gray-500 uppercase block mb-2">Images ({productImages.length})</label>
+                        <div className="flex gap-2 flex-wrap mb-3">
+                          {productImages.map((img, i) => (
+                            <div key={i} className="relative group p-1">
+                              <img src={img} className="w-20 h-24 object-cover rounded-xl border-2 border-white shadow-md bg-gray-50"/>
+                              <button 
+                                type="button"
+                                onClick={() => setProductImages(prev => prev.filter((_, idx) => idx !== i))}
+                                className="absolute -top-1 -right-1 bg-red-500 text-white rounded-full p-2 shadow-lg hover:bg-red-600 transition-colors z-10"
+                                title="Remove Image"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="relative">
+                          <input type="file" multiple onChange={handleImageUpload} className="w-full text-xs text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-[#0f3d3e]/10 file:text-[#0f3d3e] hover:file:bg-[#0f3d3e]/20 cursor-pointer" />
+                        </div>
+                      </div>
                      <div className="flex justify-end gap-2 pt-4 border-t"><button type="button" onClick={() => setIsProductFormOpen(false)} className="text-gray-500 font-medium px-4">Cancel</button><button type="submit" className="bg-[#0f3d3e] text-white px-6 py-2 rounded-lg font-bold">Save Product</button></div>
                    </form>
                 </div>
