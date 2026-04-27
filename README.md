@@ -1,6 +1,6 @@
 # SopiqStore (PODFlow)
 
-**SopiqStore** is a full-stack Print-on-Demand (POD) e-commerce platform designed to automate operations with **Qikink**. It features a customer-facing storefront and a comprehensive merchant dashboard.
+**SopiqStore** is a full-stack e-commerce platform designed to automate operations with **Qikink**. It features a customer-facing storefront and a comprehensive merchant dashboard.
 
 ## 🚀 Features
 
