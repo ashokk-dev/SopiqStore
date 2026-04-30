@@ -1,8 +1,9 @@
 
-import React, { useState, useEffect, useCallback, memo } from 'react';
+import React, { useState, useEffect, useCallback, memo, useMemo } from 'react';
 import { useNavigate, useParams, useLocation, Link } from 'react-router-dom';
+import { motion, AnimatePresence } from 'motion/react';
 import { 
-  ShoppingCart, Star, X, Plus, Minus, ArrowRight, ShieldCheck, CreditCard, Banknote, Loader2, Lock, ShoppingBag, Truck, Phone, Mail, RotateCcw, Menu, ChevronRight, Package, Share2, Heart, Zap, AlertCircle, Clock, MapPin, MessageCircle, Video, CheckCircle, Printer, Download, User, Instagram, ArrowLeft, Search, Maximize2, Columns as Pinterest
+  ShoppingCart, Star, X, Plus, Minus, ArrowRight, ShieldCheck, CreditCard, Banknote, Loader2, Lock, ShoppingBag, Truck, Phone, Mail, RotateCcw, Menu, ChevronRight, Package, Share2, Heart, Zap, AlertCircle, Clock, MapPin, MessageCircle, Video, CheckCircle, Printer, Download, User, Instagram, ArrowLeft, Search, Maximize2, Columns as Pinterest, Copy, Info
 } from 'lucide-react';
 import { Product, CartItem, Customer, Order, OrderStatus } from '../types';
 import { initiatePayment } from '../services/paymentService';
@@ -15,7 +16,7 @@ interface StoreFrontProps {
   cart: CartItem[];
   onRemoveFromCart: (cartId: string) => void;
   onUpdateCartQuantity: (cartId: string, delta: number) => void;
-  onCheckout: (customer: Customer, paymentMethod: 'COD' | 'PREPAID') => void;
+  onCheckout: (customer: Customer, paymentMethod: 'COD' | 'PREPAID') => Promise<string | undefined>;
   onNavigateToAdmin: () => void;
   onGetOrderDetail: (orderId: string) => Order | undefined;
   onGetMyOrders: () => Order[];
@@ -293,48 +294,101 @@ const MyOrdersPage = memo(({ onBack, orders }: { onBack: () => void; orders: Ord
   );
 });
 
+const Toast = memo(({ message, visible, onHide }: { message: string, visible: boolean, onHide: () => void }) => {
+  useEffect(() => {
+    if (visible) {
+      const timer = setTimeout(onHide, 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [visible, onHide]);
+
+  return (
+    <AnimatePresence>
+      {visible && (
+        <motion.div
+          initial={{ opacity: 0, y: -100, x: '-50%' }}
+          animate={{ opacity: 1, y: 20, x: '-50%' }}
+          exit={{ opacity: 0, y: -100, x: '-50%' }}
+          className="fixed left-1/2 z-[300] bg-[#0f3d3e] text-[#c5a065] px-6 py-4 rounded-2xl shadow-2xl flex items-center gap-3 border border-white/10"
+        >
+          <div className="w-8 h-8 bg-[#c5a065] rounded-full flex items-center justify-center">
+            <CheckCircle className="text-[#0f3d3e]" size={18} />
+          </div>
+          <span className="font-black uppercase tracking-widest text-xs">{message}</span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+});
+
 const OrderSuccessPage = memo(({ onBack, orderId }: { onBack: () => void, orderId?: string }) => {
   return (
-    <div className="min-h-screen bg-[#0f3d3e] flex items-center justify-center p-6 sm:p-12">
-      <div className="relative bg-white rounded-[3rem] shadow-2xl max-w-xl w-full p-10 sm:p-16 text-center animate-in zoom-in-95 duration-500 overflow-hidden">
-        <div className="absolute top-0 left-0 w-full h-2 bg-green-500"></div>
-        <div className="w-24 h-24 bg-green-50 rounded-[2rem] flex items-center justify-center mx-auto mb-8 shadow-sm">
+    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 sm:p-6 bg-[#0f3d3e]/80 backdrop-blur-lg overflow-y-auto">
+      <motion.div 
+        initial={{ opacity: 0, scale: 0.9, y: 20 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        className="relative bg-white rounded-[3rem] shadow-2xl max-w-xl w-full p-8 sm:p-12 text-center overflow-hidden my-auto"
+      >
+        <div className="absolute top-0 left-0 w-full h-3 bg-gradient-to-r from-green-400 to-green-600"></div>
+        
+        <div className="w-24 h-24 bg-green-50 rounded-[2.5rem] flex items-center justify-center mx-auto mb-8 shadow-inner">
           <CheckCircle className="text-green-600 w-12 h-12" />
         </div>
-        <h2 className="text-4xl font-black text-[#0f3d3e] mb-4 uppercase tracking-tighter">Order Success!</h2>
+
+        <div className="inline-block px-4 py-1.5 bg-green-100 text-green-700 rounded-full text-[10px] font-black uppercase tracking-widest mb-4">
+           Transaction Successful
+        </div>
+        
+        <h2 className="text-4xl font-black text-[#0f3d3e] mb-4 uppercase tracking-tighter leading-none">
+          Order Placed!
+        </h2>
         
         {orderId && (
-          <div className="bg-gray-50 border-2 border-dashed border-gray-200 p-8 rounded-[2rem] mb-8 group relative overflow-hidden">
-            <span className="text-[10px] font-black text-gray-400 uppercase tracking-[0.3em] mb-2 block">Your Tracking ID</span>
-            <div className="text-3xl font-mono font-black text-[#0f3d3e] select-all cursor-copy tracking-tighter">{orderId}</div>
-            <p className="text-[10px] text-[#c5a065] mt-4 font-black uppercase tracking-widest">Screenshot this for safety</p>
+          <div className="bg-gray-50 border-2 border-dashed border-gray-200 p-6 rounded-[2rem] mb-8 relative group">
+            <span className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] mb-1 block">Tracking ID</span>
+            <div className="text-2xl font-mono font-black text-[#0f3d3e] select-all cursor-copy tracking-tighter flex items-center justify-center gap-2">
+              {orderId}
+              <button 
+                onClick={() => {
+                  navigator.clipboard.writeText(orderId);
+                  alert('Copied to clipboard!');
+                }}
+                className="p-2 hover:bg-gray-200 rounded-lg transition-colors text-gray-400"
+              >
+                <Copy size={16} />
+              </button>
+            </div>
+            <p className="text-[10px] text-[#c5a065] mt-3 font-black uppercase tracking-widest">Screenshot this for your records</p>
           </div>
         )}
 
-        <div className="flex flex-col gap-4 text-left bg-[#0f3d3e]/5 p-6 rounded-3xl mb-8">
-           <div className="flex items-center gap-3">
-              <ShieldCheck className="text-[#c5a065]" size={20}/>
-              <span className="text-xs font-black text-[#0f3d3e] uppercase tracking-widest">100% Secured Order</span>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
+           <div className="flex flex-col items-center justify-center p-4 bg-gray-50 rounded-2xl border border-gray-100">
+              <ShieldCheck className="text-[#c5a065] mb-2" size={24}/>
+              <span className="text-[10px] font-black text-[#0f3d3e] uppercase tracking-widest text-center">100% Secure<br/>Payment</span>
            </div>
-           <div className="flex items-center gap-3">
-              <Truck className="text-[#c5a065]" size={20}/>
-              <span className="text-xs font-black text-[#0f3d3e] uppercase tracking-widest">Processing in 24-48 Hours</span>
+           <div className="flex flex-col items-center justify-center p-4 bg-gray-50 rounded-2xl border border-gray-100">
+              <Truck className="text-[#c5a065] mb-2" size={24}/>
+              <span className="text-[10px] font-black text-[#0f3d3e] uppercase tracking-widest text-center">Hassle-Free<br/>Delivery</span>
            </div>
         </div>
+
+        <div className="bg-blue-50 border border-blue-100 p-4 rounded-2xl text-left mb-10 flex gap-3">
+           <Info className="text-blue-500 shrink-0 mt-0.5" size={20} />
+           <p className="text-blue-900 text-xs font-medium leading-relaxed">
+             We've sent a detailed confirmation to your email. Your order will be processed within 24-48 hours.
+           </p>
+        </div>
         
-        <p className="text-gray-400 text-sm mb-10 leading-relaxed font-bold italic">
-          We've sent a detailed confirmation to your email. You can track your shipment using the ID above.
-        </p>
-        
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <button onClick={() => window.print()} className="w-full border-2 border-gray-100 text-[#0f3d3e] py-4 rounded-2xl font-black uppercase tracking-widest hover:border-[#0f3d3e] flex items-center justify-center gap-2 transition-all">
+        <div className="flex flex-col sm:flex-row gap-4">
+          <button onClick={() => window.print()} className="flex-1 border-2 border-gray-100 text-[#0f3d3e] py-4 rounded-2xl font-black uppercase tracking-widest hover:border-[#0f3d3e] flex items-center justify-center gap-2 transition-all text-sm">
             <Printer size={18} /> Invoice
           </button>
-          <button onClick={onBack} className={`w-full ${BRAND.primary} text-[#c5a065] py-4 rounded-2xl font-black uppercase tracking-widest hover:brightness-110 shadow-2xl shadow-[#0f3d3e]/30 active:scale-95 transition-all`}>
+          <button onClick={onBack} className={`flex-1 ${BRAND.primary} text-[#c5a065] py-4 rounded-2xl font-black uppercase tracking-widest hover:brightness-110 shadow-2xl shadow-[#0f3d3e]/30 active:scale-95 transition-all text-sm`}>
             Keep Shopping
           </button>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 });
@@ -452,7 +506,7 @@ const SizeGuidePage = memo(({ onBack, whatsappNumber }: { onBack: () => void; wh
   );
 });
 
-const CheckoutForm = memo(({ cartTotal, onCheckout, onNavigateToAdmin, onBack, onSuccess }: { cartTotal: number; onCheckout: (c: Customer, m: 'COD' | 'PREPAID') => void; onNavigateToAdmin: () => void; onBack: () => void; onSuccess: () => void; }) => {
+const CheckoutForm = memo(({ cartTotal, onCheckout, onNavigateToAdmin, onBack, onSuccess }: { cartTotal: number; onCheckout: (c: Customer, m: 'COD' | 'PREPAID') => Promise<string | undefined>; onNavigateToAdmin: () => void; onBack: () => void; onSuccess: (id?: string) => void; }) => {
   const [formData, setFormData] = useState<Customer>({ name: '', email: '', phone: '', address_line1: '', city: '', state: '', pincode: '' });
   const [paymentMethod, setPaymentMethod] = useState<'COD' | 'PREPAID'>('PREPAID');
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
@@ -461,7 +515,7 @@ const CheckoutForm = memo(({ cartTotal, onCheckout, onNavigateToAdmin, onBack, o
   
   const isRazorpayConfigured = typeof window !== 'undefined' && !!localStorage.getItem('razorpay_key_id');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (paymentMethod === 'PREPAID') {
         if (!isRazorpayConfigured) {
@@ -470,8 +524,10 @@ const CheckoutForm = memo(({ cartTotal, onCheckout, onNavigateToAdmin, onBack, o
         }
         handlePayment();
     } else {
-      onCheckout(formData, 'COD');
-      onSuccess();
+      setIsProcessingPayment(true);
+      const orderId = await onCheckout(formData, 'COD');
+      setIsProcessingPayment(false);
+      onSuccess(orderId);
     }
   };
 
@@ -483,8 +539,8 @@ const CheckoutForm = memo(({ cartTotal, onCheckout, onNavigateToAdmin, onBack, o
     if (result.success) {
       setIsProcessingPayment(false);
       setShowGateway(false);
-      onCheckout(formData, 'PREPAID');
-      onSuccess();
+      const orderId = await onCheckout(formData, 'PREPAID');
+      onSuccess(orderId);
     } else {
       setIsProcessingPayment(false);
       setShowGateway(false);
@@ -570,7 +626,10 @@ const CheckoutForm = memo(({ cartTotal, onCheckout, onNavigateToAdmin, onBack, o
                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${paymentMethod === 'PREPAID' ? 'bg-[#0f3d3e] text-[#c5a065]' : 'bg-gray-100 text-gray-400'}`}>
                     <Plus size={20} />
                  </div>
-                 <span className={`font-bold text-sm ${paymentMethod === 'PREPAID' ? 'text-[#0f3d3e]' : 'text-gray-400'}`}>Online Pay</span>
+                 <div className="flex flex-col">
+                    <span className={`font-bold text-sm ${paymentMethod === 'PREPAID' ? 'text-[#0f3d3e]' : 'text-gray-400'}`}>Online Pay</span>
+                    <span className="text-[10px] text-gray-500 font-medium leading-none mt-0.5">Secure Checkout</span>
+                  </div>
                </label>
                
                <label className={`cursor-pointer border-2 rounded-2xl p-4 flex items-center gap-4 transition-all ${paymentMethod === 'COD' ? 'border-[#0f3d3e] bg-[#0f3d3e]/5' : 'border-gray-100 bg-white hover:border-gray-200'}`}>
@@ -578,7 +637,10 @@ const CheckoutForm = memo(({ cartTotal, onCheckout, onNavigateToAdmin, onBack, o
                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${paymentMethod === 'COD' ? 'bg-[#0f3d3e] text-[#c5a065]' : 'bg-gray-100 text-gray-400'}`}>
                     <Banknote size={20} />
                  </div>
-                 <span className={`font-bold text-sm ${paymentMethod === 'COD' ? 'text-[#0f3d3e]' : 'text-gray-400'}`}>COD</span>
+                 <div className="flex flex-col">
+                    <span className={`font-bold text-sm ${paymentMethod === 'COD' ? 'text-[#0f3d3e]' : 'text-gray-400'}`}>COD</span>
+                    <span className="text-[10px] text-gray-500 font-medium leading-none mt-0.5">Cash on Delivery</span>
+                  </div>
                </label>
              </div>
            </div>
@@ -588,6 +650,14 @@ const CheckoutForm = memo(({ cartTotal, onCheckout, onNavigateToAdmin, onBack, o
           {paymentMethod === 'PREPAID' ? `Pay ₹${cartTotal}` : 'Confirm Order (COD)'}
           <ArrowRight size={20} />
         </button>
+
+        <div className="mt-6 bg-gray-50 p-4 rounded-2xl flex items-center gap-3 border border-gray-100">
+          <Lock className="text-green-600" size={24} />
+          <div className="space-y-0.5">
+            <p className="text-[10px] font-black text-gray-900 uppercase tracking-widest">100% Secure Checkout</p>
+            <p className="text-[8px] text-gray-400 font-bold uppercase">SSL Encrypted Gateway • UPI & Cards Accepted</p>
+          </div>
+        </div>
       </form>
     </div>
   );
@@ -596,8 +666,8 @@ const CheckoutForm = memo(({ cartTotal, onCheckout, onNavigateToAdmin, onBack, o
 const Header = memo(({ cartCount, onMenuOpen, showBack, onBack, onSearchToggle, isSearchOpen, searchQuery, onSearchChange }: { cartCount: number, onMenuOpen: () => void, showBack?: boolean, onBack?: () => void, onSearchToggle: () => void, isSearchOpen: boolean, searchQuery: string, onSearchChange: (val: string) => void }) => {
   const navigate = useNavigate();
   return (
-    <nav className="sticky top-0 z-[60] bg-[#0f3d3e] shadow-xl border-b border-white/5 min-h-20">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col justify-center min-h-20 py-4">
+    <nav className="sticky top-0 z-[60] bg-[#0f3d3e] shadow-xl border-b border-white/5 min-h-16 sm:min-h-20">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col justify-center min-h-16 sm:min-h-20 py-2.5 sm:py-4">
         <div className="flex justify-between items-center w-full">
           <div className="flex items-center gap-3">
             {showBack ? (
@@ -617,7 +687,7 @@ const Header = memo(({ cartCount, onMenuOpen, showBack, onBack, onSearchToggle, 
             </Link>
           </div>
           <div className="flex items-center gap-2">
-            <Link to="/track" replace={true} className="hidden sm:flex items-center gap-2 text-white/60 hover:text-[#c5a065] text-[10px] font-black uppercase tracking-widest px-4 transition-colors">
+            <Link to="/track" className="hidden sm:flex items-center gap-2 text-white/60 hover:text-[#c5a065] text-[10px] font-black uppercase tracking-widest px-4 transition-colors">
               <Truck size={16}/> Track Order
             </Link>
             <button 
@@ -626,7 +696,7 @@ const Header = memo(({ cartCount, onMenuOpen, showBack, onBack, onSearchToggle, 
             >
               <Search size={24} />
             </button>
-            <button className="relative p-3 text-white hover:bg-white/10 rounded-2xl transition-all group" onClick={() => navigate('/cart', { replace: true })}>
+            <button className="relative p-3 text-white hover:bg-white/10 rounded-2xl transition-all group" onClick={() => navigate('/cart')}>
               <ShoppingCart size={24} className="group-hover:scale-110 transition-transform" />
               {cartCount > 0 && (
                 <span className="absolute -top-1 -right-1 bg-[#c5a065] text-[#0f3d3e] text-[10px] font-black w-6 h-6 flex items-center justify-center rounded-full border-2 border-[#0f3d3e] animate-in zoom-in">
@@ -761,24 +831,24 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
   }, [products, activeCategory, searchQuery]);
 
   const openProduct = useCallback((p: Product) => {
-    navigate(`/product/${p.id}`, { replace: true });
+    navigate(`/product/${p.id}`);
   }, [navigate]);
   
   const closeProductModal = useCallback(() => {
-    navigate('/', { replace: true });
+    navigate(-1);
   }, [navigate]);
 
   const handleAddToCart = useCallback(() => {
     if (selectedProduct) {
       onAddToCart(selectedProduct, quantity, size);
-      navigate('/cart', { replace: true });
+      navigate('/cart');
     }
   }, [selectedProduct, quantity, size, onAddToCart, navigate]);
   
   const handleBuyNow = useCallback(() => {
     if (selectedProduct) {
       onAddToCart(selectedProduct, quantity, size);
-      navigate('/checkout', { replace: true });
+      navigate('/checkout');
     }
   }, [selectedProduct, quantity, size, onAddToCart, navigate]);
 
@@ -810,14 +880,15 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
   }, [showNotification]);
 
   // Callbacks for modal/checkout handlers
-  const handleCloseInfoModal = useCallback(() => navigate('/', { replace: true }), [navigate]);
-  const handleBackToCart = useCallback(() => navigate('/cart', { replace: true }), [navigate]);
+  const handleCloseInfoModal = useCallback(() => navigate(-1), [navigate]);
+  const handleBackToCart = useCallback(() => navigate(-1), [navigate]);
   const handleCheckoutSuccess = useCallback((orderId?: string) => { 
     setSuccessOrderId(orderId);
+    showNotification("Order Placed Successfully!");
     navigate('/', { replace: true });
     setActiveInfoModal('SUCCESS');
-  }, [navigate]);
-  const handleAdminNav = useCallback(() => { navigate('/', { replace: true }); onNavigateToAdmin(); }, [navigate, onNavigateToAdmin]);
+  }, [navigate, showNotification]);
+  const handleAdminNav = useCallback(() => { onNavigateToAdmin(); }, [onNavigateToAdmin]);
 
   const path = location.pathname;
 
@@ -833,12 +904,12 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
       />
       
       {/* Banner */}
-      <div className="bg-gradient-to-r from-red-600 to-red-800 text-white px-4 py-2 flex items-center justify-center space-x-4 shadow-md sticky top-20 z-30">
-        <Zap className="fill-yellow-400 text-yellow-400 animate-pulse hidden sm:block" size={20} />
+      <div className="bg-gradient-to-r from-red-600 to-red-800 text-white px-4 py-1 sm:py-2 flex items-center justify-center space-x-4 shadow-md sticky top-16 sm:top-20 z-30">
+        <Zap className="fill-yellow-400 text-yellow-400 animate-pulse hidden sm:block w-4 h-4 sm:w-5 sm:h-5" />
         <div className="text-center">
-          <span className="font-bold text-yellow-300 uppercase tracking-wide mr-2">DHAMAKA SALE</span>
-          <span className="text-sm">Ends in: </span>
-          <span className="font-mono font-bold bg-black/20 px-2 py-0.5 rounded ml-1">
+          <span className="font-bold text-yellow-300 uppercase tracking-wide mr-2 text-[10px] sm:text-base">DHAMAKA SALE</span>
+          <span className="text-xs sm:text-sm">Ends in: </span>
+          <span className="font-mono font-bold bg-black/20 px-1.5 py-0.5 rounded ml-1 text-xs sm:text-base">
             {String(timeLeft.hours).padStart(2,'0')}:{String(timeLeft.minutes).padStart(2,'0')}:{String(timeLeft.seconds).padStart(2,'0')}
           </span>
         </div>
@@ -958,20 +1029,20 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
               <div>
                 <h4 className="font-black text-[#c5a065] uppercase tracking-widest text-xs mb-6">Explore</h4>
                 <ul className="space-y-4 text-xs font-bold uppercase tracking-widest text-white/40">
-                  <li onClick={() => { setIsMenuOpen(false); navigate('/track', { replace: true }); }} className="cursor-pointer hover:text-white transition-colors text-white font-black underline decoration-[#c5a065] underline-offset-8">Track Status</li>
-                  <li onClick={() => { setIsMenuOpen(false); navigate('/my-orders', { replace: true }); }} className="cursor-pointer hover:text-[#c5a065] transition-colors text-[#c5a065]">My History</li>
-                  <li onClick={() => { setIsMenuOpen(false); navigate('/shipping', { replace: true }); }} className="cursor-pointer hover:text-white transition-colors">Shipping</li>
-                  <li onClick={() => { setIsMenuOpen(false); navigate('/about', { replace: true }); }} className="cursor-pointer hover:text-white transition-colors">About Us</li>
+                  <li onClick={() => { setIsMenuOpen(false); navigate('/track'); }} className="cursor-pointer hover:text-white transition-colors text-white font-black underline decoration-[#c5a065] underline-offset-8">Track Status</li>
+                  <li onClick={() => { setIsMenuOpen(false); navigate('/my-orders'); }} className="cursor-pointer hover:text-[#c5a065] transition-colors text-[#c5a065]">My History</li>
+                  <li onClick={() => { setIsMenuOpen(false); navigate('/shipping'); }} className="cursor-pointer hover:text-white transition-colors">Shipping</li>
+                  <li onClick={() => { setIsMenuOpen(false); navigate('/about'); }} className="cursor-pointer hover:text-white transition-colors">About Us</li>
                 </ul>
               </div>
               <div>
                 <h4 className="font-black text-[#c5a065] uppercase tracking-widest text-xs mb-6">Support</h4>
                 <ul className="space-y-4 text-xs font-bold uppercase tracking-widest text-white/40">
-                  <li onClick={() => navigate('/returns', { replace: true })} className="cursor-pointer hover:text-white transition-colors">Returns</li>
-                  <li onClick={() => navigate('/shipping', { replace: true })} className="cursor-pointer hover:text-white transition-colors">Shipping</li>
-                  <li onClick={() => navigate('/contact', { replace: true })} className="cursor-pointer hover:text-white transition-colors">Contact</li>
-                  <li onClick={() => navigate('/privacy', { replace: true })} className="cursor-pointer hover:text-white transition-colors">Privacy Policy</li>
-                  <li onClick={() => navigate('/size-guide', { replace: true })} className="cursor-pointer hover:text-white transition-colors">Size Guide</li>
+                  <li onClick={() => navigate('/returns')} className="cursor-pointer hover:text-white transition-colors">Returns</li>
+                  <li onClick={() => navigate('/shipping')} className="cursor-pointer hover:text-white transition-colors">Shipping</li>
+                  <li onClick={() => navigate('/contact')} className="cursor-pointer hover:text-white transition-colors">Contact</li>
+                  <li onClick={() => navigate('/privacy')} className="cursor-pointer hover:text-white transition-colors">Privacy Policy</li>
+                  <li onClick={() => navigate('/size-guide')} className="cursor-pointer hover:text-white transition-colors">Size Guide</li>
                 </ul>
               </div>
             </div>
@@ -1002,7 +1073,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
 
     const sizes = selectedProduct.availableSizes && selectedProduct.availableSizes.length > 0 
       ? selectedProduct.availableSizes 
-      : ['S','M','L','XL','XXL'];
+      : ['XS', 'S','M','L','XL','XXL'];
 
     const discountPerc = selectedProduct.originalPrice 
       ? Math.round(((selectedProduct.originalPrice - selectedProduct.price) / selectedProduct.originalPrice) * 100)
@@ -1147,7 +1218,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
               {/* PRODUCT DETAILS */}
               <div className="space-y-4 pt-8 border-t border-gray-100">
                  <h4 className="text-xs font-black text-[#0f3d3e] uppercase tracking-widest">Description</h4>
-                 <p className="text-gray-600 text-[15px] leading-relaxed font-medium">{selectedProduct.description}</p>
+                 <p className="text-gray-600 text-[15px] leading-relaxed font-medium whitespace-pre-wrap">{selectedProduct.description}</p>
               </div>
 
               {/* TRUST BANNER */}
@@ -1209,7 +1280,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
          cartCount={cartCount} 
          onMenuOpen={() => setIsMenuOpen(true)} 
          showBack 
-         onBack={() => navigate('/', { replace: true })} 
+         onBack={() => navigate(-1)} 
          onSearchToggle={() => setIsSearchOpen(!isSearchOpen)} 
          isSearchOpen={isSearchOpen} 
          searchQuery={searchQuery} 
@@ -1231,7 +1302,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                     <p className="text-lg font-bold text-gray-900">Your bag is empty</p>
                     <p className="text-sm text-gray-500">Looks like you haven't added anything yet.</p>
                   </div>
-                  <button onClick={() => navigate('/', { replace: true })} className="w-full bg-[#0f3d3e] text-white px-10 py-4 rounded-xl font-bold text-sm uppercase tracking-widest">Explore Collection</button>
+                  <button onClick={() => navigate('/')} className="w-full bg-[#0f3d3e] text-white px-10 py-4 rounded-xl font-bold text-sm uppercase tracking-widest">Explore Collection</button>
                </div>
              ) : (
                <>
@@ -1302,7 +1373,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                           <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Total</span>
                           <span className="text-xl font-bold text-gray-900">₹{cartTotal}</span>
                        </div>
-                       <button onClick={() => navigate('/checkout', { replace: true })} className="bg-[#0f3d3e] text-[#c5a065] px-10 py-4 rounded-xl font-black text-xs uppercase tracking-[0.2em] shadow-lg active:scale-95 transition-all">Checkout</button>
+                       <button onClick={() => navigate('/checkout')} className="bg-[#0f3d3e] text-[#c5a065] px-10 py-4 rounded-xl font-black text-xs uppercase tracking-[0.2em] shadow-lg active:scale-95 transition-all">Checkout</button>
                     </div>
                  </div>
                </>
@@ -1318,7 +1389,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
          cartCount={cartCount} 
          onMenuOpen={() => setIsMenuOpen(true)} 
          showBack 
-         onBack={() => navigate('/cart', { replace: true })} 
+         onBack={() => navigate(-1)} 
          onSearchToggle={() => setIsSearchOpen(!isSearchOpen)} 
          isSearchOpen={isSearchOpen} 
          searchQuery={searchQuery} 
@@ -1369,8 +1440,8 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                 <div className="mt-8 bg-white p-4 rounded-2xl flex items-center gap-3">
                    <Lock className="text-green-600" size={24} />
                    <div className="space-y-0.5">
-                      <p className="text-[10px] font-black text-gray-900 uppercase">100% Secure Checkout</p>
-                      <p className="text-[8px] text-gray-400 font-bold uppercase">SSL Encrypted Gateway • Razorpay</p>
+                      
+                      
                    </div>
                 </div>
              </div>
@@ -1434,7 +1505,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                       {CATEGORIES.map((cat) => (
                         <button 
                           key={cat} 
-                          onClick={() => { setActiveCategory(cat); setIsMenuOpen(false); navigate('/', { replace: true }); setTimeout(() => document.getElementById('products')?.scrollIntoView({behavior: 'smooth'}), 100); }} 
+                          onClick={() => { setActiveCategory(cat); setIsMenuOpen(false); navigate('/'); setTimeout(() => document.getElementById('products')?.scrollIntoView({behavior: 'smooth'}), 100); }} 
                           className={`p-4 rounded-2xl text-left border transition-all ${activeCategory === cat ? 'bg-[#0f3d3e] border-[#0f3d3e] text-[#c5a065]' : 'bg-white border-gray-100 text-gray-600'}`}
                         >
                           <p className="text-xs font-black uppercase tracking-widest">{cat}</p>
@@ -1461,7 +1532,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                <button onClick={onNavigateToAdmin} className="w-full py-4 rounded-xl border border-dashed border-gray-200 text-[10px] font-black text-gray-400 uppercase tracking-widest hover:border-[#c5a065] hover:text-[#c5a065] transition-all">Merchant Entrance</button>
                <div className="flex justify-between items-center px-1">
                   <span className="text-[9px] font-bold text-gray-300 uppercase">Version 2.4.0</span>
-                  <Link to="/contact" replace={true} onClick={() => setIsMenuOpen(false)} className="text-[9px] font-bold text-[#c5a065] uppercase hover:underline">Help center</Link>
+                  <Link to="/contact" onClick={() => setIsMenuOpen(false)} className="text-[9px] font-bold text-[#c5a065] uppercase hover:underline">Help center</Link>
                </div>
             </div>
           </div>
@@ -1486,12 +1557,12 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
       {path.startsWith('/product/') && renderProductDetails()}
       {path === '/cart' && renderCart()}
       {path === '/checkout' && renderCheckout()}
-      {path === '/track' && <TrackOrderPage onBack={() => navigate('/', { replace: true })} onGetOrderDetail={onGetOrderDetail} />}
-      {path === '/my-orders' && <MyOrdersPage onBack={() => navigate('/', { replace: true })} orders={onGetMyOrders()} />}
+      {path === '/track' && <TrackOrderPage onBack={() => navigate(-1)} onGetOrderDetail={onGetOrderDetail} />}
+      {path === '/my-orders' && <MyOrdersPage onBack={() => navigate(-1)} orders={onGetMyOrders()} />}
       {path === '/size-guide' && <SizeGuidePage onBack={() => navigate(-1)} whatsappNumber={whatsappNumber} />}
       
       {path === '/privacy' && (
-        <InfoPage title="Privacy Policy" icon={Lock} onBack={() => navigate('/')}>
+        <InfoPage title="Privacy Policy" icon={Lock} onBack={() => navigate(-1)}>
           <div className="space-y-8">
             <section className="space-y-4">
               <h3 className="text-xl font-black text-[#0f3d3e] uppercase">Your Data Security</h3>
@@ -1509,10 +1580,13 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
         </InfoPage>
       )}
 
-      {activeInfoModal === 'SUCCESS' && <OrderSuccessPage onBack={() => { setActiveInfoModal(null); navigate('/', { replace: true }); }} orderId={successOrderId} />}
+      {/* Modals & Overlays */}
+      <Toast message={showToast.message} visible={showToast.visible} onHide={() => setShowToast(prev => ({ ...prev, visible: false }))} />
+
+      {activeInfoModal === 'SUCCESS' && <OrderSuccessPage onBack={() => { setActiveInfoModal(null); navigate('/'); }} orderId={successOrderId} />}
 
       {path === '/about' && (
-        <InfoPage title="About SopiqStore" icon={SopiqLogo} onBack={() => navigate('/', { replace: true })}>
+        <InfoPage title="About SopiqStore" icon={SopiqLogo} onBack={() => navigate(-1)}>
           <div className="max-w-4xl mx-auto space-y-16">
             <div className="text-center space-y-6">
                <SopiqLogo size="large" className="mx-auto" />
@@ -1570,14 +1644,14 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                   <h4 className="text-2xl font-black text-[#0f3d3e] uppercase tracking-tight">Our Mission</h4>
                   <p className="text-gray-500 font-medium leading-relaxed italic">"To elevate the everyday wardrobe by merging artistic vision with high-quality craftsmanship, ensuring every piece we deliver is a testament to style and durability."</p>
                </div>
-               <button onClick={() => navigate('/', { replace: true })} className="bg-[#0f3d3e] text-[#c5a065] px-12 py-5 rounded-2xl font-black uppercase tracking-widest shadow-2xl hover:brightness-110 active:scale-95 transition-all">Start Exploring</button>
+               <button onClick={() => navigate('/')} className="bg-[#0f3d3e] text-[#c5a065] px-12 py-5 rounded-2xl font-black uppercase tracking-widest shadow-2xl hover:brightness-110 active:scale-95 transition-all">Start Exploring</button>
             </div>
           </div>
         </InfoPage>
       )}
 
       {path === '/shipping' && (
-        <InfoPage title="Shipping Policy" icon={Truck} onBack={() => navigate('/', { replace: true })}>
+        <InfoPage title="Shipping Policy" icon={Truck} onBack={() => navigate(-1)}>
           <div className="space-y-12">
             <section className="bg-gray-50 p-10 rounded-[3rem] border border-gray-100">
                <h4 className="text-2xl font-black text-[#0f3d3e] uppercase tracking-tight mb-6 flex items-center gap-4"><Clock size={28} className="text-[#c5a065]"/> Processing Time</h4>
@@ -1603,7 +1677,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
       )}
 
       {path === '/returns' && (
-        <InfoPage title="Refund & Returns" icon={RotateCcw} onBack={() => navigate('/', { replace: true })}>
+        <InfoPage title="Refund & Returns" icon={RotateCcw} onBack={() => navigate(-1)}>
           <div className="space-y-12">
              <div className="flex flex-col md:flex-row gap-10">
                 <div className="flex-1 bg-red-50/50 p-10 rounded-[3rem] border border-red-100">
@@ -1635,7 +1709,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
       )}
 
       {path === '/contact' && (
-        <InfoPage title="Contact Us" icon={Phone} onBack={() => navigate('/', { replace: true })}>
+        <InfoPage title="Contact Us" icon={Phone} onBack={() => navigate(-1)}>
           <div className="max-w-3xl mx-auto space-y-12">
             <div className="text-center mb-16">
                <h2 className="text-4xl font-black text-[#0f3d3e] tracking-tighter uppercase mb-4">Let's <span className="text-[#c5a065] italic font-serif">Connect</span></h2>

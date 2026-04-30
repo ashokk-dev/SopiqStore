@@ -27,6 +27,7 @@ export const MOCK_PRODUCTS: Product[] = [
     description: 'Premium cotton t-shirt for developers. High quality print, comfortable fit.',
     price: 499,
     variants: {
+      'XS': 'TS-BLK-XS-001',
       'S': 'TS-BLK-S-001',
       'M': 'TS-BLK-M-001',
       'L': 'TS-BLK-L-001',
@@ -42,6 +43,7 @@ export const MOCK_PRODUCTS: Product[] = [
     description: 'Warm hoodie with futuristic graphic. Perfect for winter coding sessions.',
     price: 1299,
     variants: {
+      'XS': 'HD-NVY-XS-002',
       'S': 'HD-NVY-S-002',
       'M': 'HD-NVY-M-002',
       'L': 'HD-NVY-L-002',
@@ -87,6 +89,7 @@ export const MOCK_PRODUCTS: Product[] = [
     description: 'Streetwear style oversized t-shirt with retro aesthetic.',
     price: 699,
     variants: {
+      'XS': 'TS-OS-XS-005',
       'S': 'TS-OS-S-005',
       'M': 'TS-OS-M-005',
       'L': 'TS-OS-L-005',
@@ -117,6 +120,7 @@ export const MOCK_PRODUCTS: Product[] = [
     description: 'Neon styled graphic hoodie for night owls.',
     price: 1399,
     variants: {
+      'XS': 'HD-BLK-XS-007',
       'S': 'HD-BLK-S-007',
       'M': 'HD-BLK-M-007',
       'L': 'HD-BLK-L-007',

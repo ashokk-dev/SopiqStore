@@ -207,10 +207,10 @@ const AppLogic = () => {
     const formData = new FormData(e.currentTarget);
     const finalImages = productImages.length > 0 ? productImages : ['https://via.placeholder.com/800'];
     const variants: Record<string, string> = {};
-    ['S', 'M', 'L', 'XL', 'XXL'].forEach(size => { const skuVal = formData.get(`sku_${size}`) as string; if (skuVal) variants[size] = skuVal; });
+    ['XS', 'S', 'M', 'L', 'XL', 'XXL'].forEach(size => { const skuVal = formData.get(`sku_${size}`) as string; if (skuVal) variants[size] = skuVal; });
 
     const availableSizes: string[] = [];
-    ['S', 'M', 'L', 'XL', 'XXL'].forEach(s => {
+    ['XS', 'S', 'M', 'L', 'XL', 'XXL'].forEach(s => {
       if (formData.get(`size_${s}`) === 'on') availableSizes.push(s);
     });
 
@@ -793,7 +793,7 @@ Pincode: ${o.customer.pincode}`;
                </div>
                <div className="p-8 flex flex-col flex-1">
                   <h3 className="font-black text-xl text-[#0f3d3e] tracking-tight group-hover:text-[#c5a065] transition-colors line-clamp-1">{p.title}</h3>
-                  <p className="text-gray-400 text-sm mt-2 line-clamp-2 font-medium">{p.description}</p>
+                  <p className="text-gray-400 text-sm mt-2 font-medium whitespace-pre-wrap">{p.description}</p>
                   <div className="mt-8 pt-6 border-t border-gray-50 flex justify-between items-center">
                      <div className="flex flex-col">
                         <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Base Price</span>
@@ -1033,7 +1033,7 @@ Pincode: ${o.customer.pincode}`;
                      <div className="p-3 bg-gray-50 rounded-lg border">
                         <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-2">Available Sizes</label>
                         <div className="flex flex-wrap gap-4">
-                           {['S', 'M', 'L', 'XL', 'XXL'].map(s => (
+                           {['XS', 'S', 'M', 'L', 'XL', 'XXL'].map(s => (
                              <label key={s} className="flex items-center gap-2 cursor-pointer group">
                                <input 
                                  type="checkbox" 
@@ -1049,7 +1049,7 @@ Pincode: ${o.customer.pincode}`;
                      <div className="p-3 bg-gray-50 rounded-lg border">
                         <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-2">SKU Mapping (Qikink)</label>
                         <p className="text-xs text-blue-600 mb-2">Copy "Store SKU" from Qikink for each size.</p>
-                        <div className="grid grid-cols-3 gap-2">{['S','M','L','XL','XXL'].map(s => <input key={s} name={`sku_${s}`} defaultValue={editingProduct?.variants?.[s]} placeholder={`${s} SKU`} className="border p-2 text-sm rounded w-full" />)}</div>
+                        <div className="grid grid-cols-3 gap-2">{['XS', 'S','M','L','XL','XXL'].map(s => <input key={s} name={`sku_${s}`} defaultValue={editingProduct?.variants?.[s]} placeholder={`${s} SKU`} className="border p-2 text-sm rounded w-full" />)}</div>
                      </div>
                      <div>
                         <label className="text-xs font-bold text-gray-500 uppercase block mb-2">Images ({productImages.length})</label>
