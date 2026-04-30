@@ -143,7 +143,7 @@ const TrackOrderPage = memo(({ onBack, onGetOrderDetail }: { onBack: () => void;
   };
 
   return (
-    <InfoPage title="Track Your Order" icon={Truck} onBack={onBack}>
+    <InfoPage title="Track Your Order" icon={Truck} onBack={result ? () => setResult(null) : onBack}>
       <div className="max-w-lg mx-auto">
         <form onSubmit={handleTrack} className="space-y-6 bg-gray-50 p-8 rounded-[2rem] border border-gray-100 shadow-xl shadow-black/5 mb-10">
           <div>
@@ -609,7 +609,7 @@ const Header = memo(({ cartCount, onMenuOpen, showBack, onBack, onSearchToggle, 
                 <Menu size={28} />
               </button>
             )}
-            <Link to="/" className="flex items-center gap-3 group">
+            <Link to="/" replace={true} className="flex items-center gap-3 group">
               <SopiqLogo size="small" className="group-hover:scale-110 transition-transform" />
               <span className="text-xl sm:text-2xl font-black text-white tracking-tighter">
                 <span className="text-[#c5a065]">Sopiq</span>Store
@@ -617,7 +617,7 @@ const Header = memo(({ cartCount, onMenuOpen, showBack, onBack, onSearchToggle, 
             </Link>
           </div>
           <div className="flex items-center gap-2">
-            <Link to="/track" className="hidden sm:flex items-center gap-2 text-white/60 hover:text-[#c5a065] text-[10px] font-black uppercase tracking-widest px-4 transition-colors">
+            <Link to="/track" replace={true} className="hidden sm:flex items-center gap-2 text-white/60 hover:text-[#c5a065] text-[10px] font-black uppercase tracking-widest px-4 transition-colors">
               <Truck size={16}/> Track Order
             </Link>
             <button 
@@ -626,7 +626,7 @@ const Header = memo(({ cartCount, onMenuOpen, showBack, onBack, onSearchToggle, 
             >
               <Search size={24} />
             </button>
-            <button className="relative p-3 text-white hover:bg-white/10 rounded-2xl transition-all group" onClick={() => navigate('/cart')}>
+            <button className="relative p-3 text-white hover:bg-white/10 rounded-2xl transition-all group" onClick={() => navigate('/cart', { replace: true })}>
               <ShoppingCart size={24} className="group-hover:scale-110 transition-transform" />
               {cartCount > 0 && (
                 <span className="absolute -top-1 -right-1 bg-[#c5a065] text-[#0f3d3e] text-[10px] font-black w-6 h-6 flex items-center justify-center rounded-full border-2 border-[#0f3d3e] animate-in zoom-in">
@@ -761,24 +761,24 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
   }, [products, activeCategory, searchQuery]);
 
   const openProduct = useCallback((p: Product) => {
-    navigate(`/product/${p.id}`);
+    navigate(`/product/${p.id}`, { replace: true });
   }, [navigate]);
   
   const closeProductModal = useCallback(() => {
-    navigate('/');
+    navigate('/', { replace: true });
   }, [navigate]);
 
   const handleAddToCart = useCallback(() => {
     if (selectedProduct) {
       onAddToCart(selectedProduct, quantity, size);
-      navigate('/cart');
+      navigate('/cart', { replace: true });
     }
   }, [selectedProduct, quantity, size, onAddToCart, navigate]);
   
   const handleBuyNow = useCallback(() => {
     if (selectedProduct) {
       onAddToCart(selectedProduct, quantity, size);
-      navigate('/checkout');
+      navigate('/checkout', { replace: true });
     }
   }, [selectedProduct, quantity, size, onAddToCart, navigate]);
 
@@ -810,14 +810,14 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
   }, [showNotification]);
 
   // Callbacks for modal/checkout handlers
-  const handleCloseInfoModal = useCallback(() => navigate('/'), [navigate]);
-  const handleBackToCart = useCallback(() => navigate('/cart'), [navigate]);
+  const handleCloseInfoModal = useCallback(() => navigate('/', { replace: true }), [navigate]);
+  const handleBackToCart = useCallback(() => navigate('/cart', { replace: true }), [navigate]);
   const handleCheckoutSuccess = useCallback((orderId?: string) => { 
     setSuccessOrderId(orderId);
-    navigate('/');
+    navigate('/', { replace: true });
     setActiveInfoModal('SUCCESS');
   }, [navigate]);
-  const handleAdminNav = useCallback(() => { navigate('/'); onNavigateToAdmin(); }, [navigate, onNavigateToAdmin]);
+  const handleAdminNav = useCallback(() => { navigate('/', { replace: true }); onNavigateToAdmin(); }, [navigate, onNavigateToAdmin]);
 
   const path = location.pathname;
 
@@ -958,7 +958,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
               <div>
                 <h4 className="font-black text-[#c5a065] uppercase tracking-widest text-xs mb-6">Explore</h4>
                 <ul className="space-y-4 text-xs font-bold uppercase tracking-widest text-white/40">
-                  <li onClick={() => { setIsMenuOpen(false); navigate('/track', { replace: true }); }} className="cursor-pointer hover:text-white transition-colors">Track Status</li>
+                  <li onClick={() => { setIsMenuOpen(false); navigate('/track', { replace: true }); }} className="cursor-pointer hover:text-white transition-colors text-white font-black underline decoration-[#c5a065] underline-offset-8">Track Status</li>
                   <li onClick={() => { setIsMenuOpen(false); navigate('/my-orders', { replace: true }); }} className="cursor-pointer hover:text-[#c5a065] transition-colors text-[#c5a065]">My History</li>
                   <li onClick={() => { setIsMenuOpen(false); navigate('/shipping', { replace: true }); }} className="cursor-pointer hover:text-white transition-colors">Shipping</li>
                   <li onClick={() => { setIsMenuOpen(false); navigate('/about', { replace: true }); }} className="cursor-pointer hover:text-white transition-colors">About Us</li>
@@ -967,11 +967,11 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
               <div>
                 <h4 className="font-black text-[#c5a065] uppercase tracking-widest text-xs mb-6">Support</h4>
                 <ul className="space-y-4 text-xs font-bold uppercase tracking-widest text-white/40">
-                  <li onClick={() => navigate('/returns')} className="cursor-pointer hover:text-white transition-colors">Returns</li>
-                  <li onClick={() => navigate('/shipping')} className="cursor-pointer hover:text-white transition-colors">Shipping</li>
-                  <li onClick={() => navigate('/contact')} className="cursor-pointer hover:text-white transition-colors">Contact</li>
-                  <li onClick={() => navigate('/privacy')} className="cursor-pointer hover:text-white transition-colors">Privacy Policy</li>
-                  <li onClick={() => navigate('/size-guide')} className="cursor-pointer hover:text-white transition-colors">Size Guide</li>
+                  <li onClick={() => navigate('/returns', { replace: true })} className="cursor-pointer hover:text-white transition-colors">Returns</li>
+                  <li onClick={() => navigate('/shipping', { replace: true })} className="cursor-pointer hover:text-white transition-colors">Shipping</li>
+                  <li onClick={() => navigate('/contact', { replace: true })} className="cursor-pointer hover:text-white transition-colors">Contact</li>
+                  <li onClick={() => navigate('/privacy', { replace: true })} className="cursor-pointer hover:text-white transition-colors">Privacy Policy</li>
+                  <li onClick={() => navigate('/size-guide', { replace: true })} className="cursor-pointer hover:text-white transition-colors">Size Guide</li>
                 </ul>
               </div>
             </div>
@@ -1209,7 +1209,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
          cartCount={cartCount} 
          onMenuOpen={() => setIsMenuOpen(true)} 
          showBack 
-         onBack={() => navigate('/')} 
+         onBack={() => navigate('/', { replace: true })} 
          onSearchToggle={() => setIsSearchOpen(!isSearchOpen)} 
          isSearchOpen={isSearchOpen} 
          searchQuery={searchQuery} 
@@ -1231,7 +1231,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                     <p className="text-lg font-bold text-gray-900">Your bag is empty</p>
                     <p className="text-sm text-gray-500">Looks like you haven't added anything yet.</p>
                   </div>
-                  <button onClick={() => navigate('/')} className="w-full bg-[#0f3d3e] text-white px-10 py-4 rounded-xl font-bold text-sm uppercase tracking-widest">Explore Collection</button>
+                  <button onClick={() => navigate('/', { replace: true })} className="w-full bg-[#0f3d3e] text-white px-10 py-4 rounded-xl font-bold text-sm uppercase tracking-widest">Explore Collection</button>
                </div>
              ) : (
                <>
@@ -1302,7 +1302,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                           <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Total</span>
                           <span className="text-xl font-bold text-gray-900">₹{cartTotal}</span>
                        </div>
-                       <button onClick={() => navigate('/checkout')} className="bg-[#0f3d3e] text-[#c5a065] px-10 py-4 rounded-xl font-black text-xs uppercase tracking-[0.2em] shadow-lg active:scale-95 transition-all">Checkout</button>
+                       <button onClick={() => navigate('/checkout', { replace: true })} className="bg-[#0f3d3e] text-[#c5a065] px-10 py-4 rounded-xl font-black text-xs uppercase tracking-[0.2em] shadow-lg active:scale-95 transition-all">Checkout</button>
                     </div>
                  </div>
                </>
@@ -1318,7 +1318,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
          cartCount={cartCount} 
          onMenuOpen={() => setIsMenuOpen(true)} 
          showBack 
-         onBack={() => navigate('/cart')} 
+         onBack={() => navigate('/cart', { replace: true })} 
          onSearchToggle={() => setIsSearchOpen(!isSearchOpen)} 
          isSearchOpen={isSearchOpen} 
          searchQuery={searchQuery} 
@@ -1434,7 +1434,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                       {CATEGORIES.map((cat) => (
                         <button 
                           key={cat} 
-                          onClick={() => { setActiveCategory(cat); setIsMenuOpen(false); navigate('/'); setTimeout(() => document.getElementById('products')?.scrollIntoView({behavior: 'smooth'}), 100); }} 
+                          onClick={() => { setActiveCategory(cat); setIsMenuOpen(false); navigate('/', { replace: true }); setTimeout(() => document.getElementById('products')?.scrollIntoView({behavior: 'smooth'}), 100); }} 
                           className={`p-4 rounded-2xl text-left border transition-all ${activeCategory === cat ? 'bg-[#0f3d3e] border-[#0f3d3e] text-[#c5a065]' : 'bg-white border-gray-100 text-gray-600'}`}
                         >
                           <p className="text-xs font-black uppercase tracking-widest">{cat}</p>
@@ -1461,7 +1461,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                <button onClick={onNavigateToAdmin} className="w-full py-4 rounded-xl border border-dashed border-gray-200 text-[10px] font-black text-gray-400 uppercase tracking-widest hover:border-[#c5a065] hover:text-[#c5a065] transition-all">Merchant Entrance</button>
                <div className="flex justify-between items-center px-1">
                   <span className="text-[9px] font-bold text-gray-300 uppercase">Version 2.4.0</span>
-                  <Link to="/contact" onClick={() => setIsMenuOpen(false)} className="text-[9px] font-bold text-[#c5a065] uppercase hover:underline">Help center</Link>
+                  <Link to="/contact" replace={true} onClick={() => setIsMenuOpen(false)} className="text-[9px] font-bold text-[#c5a065] uppercase hover:underline">Help center</Link>
                </div>
             </div>
           </div>
@@ -1486,8 +1486,8 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
       {path.startsWith('/product/') && renderProductDetails()}
       {path === '/cart' && renderCart()}
       {path === '/checkout' && renderCheckout()}
-      {path === '/track' && <TrackOrderPage onBack={() => navigate('/')} onGetOrderDetail={onGetOrderDetail} />}
-      {path === '/my-orders' && <MyOrdersPage onBack={() => navigate('/')} orders={onGetMyOrders()} />}
+      {path === '/track' && <TrackOrderPage onBack={() => navigate('/', { replace: true })} onGetOrderDetail={onGetOrderDetail} />}
+      {path === '/my-orders' && <MyOrdersPage onBack={() => navigate('/', { replace: true })} orders={onGetMyOrders()} />}
       {path === '/size-guide' && <SizeGuidePage onBack={() => navigate(-1)} whatsappNumber={whatsappNumber} />}
       
       {path === '/privacy' && (
@@ -1509,10 +1509,10 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
         </InfoPage>
       )}
 
-      {activeInfoModal === 'SUCCESS' && <OrderSuccessPage onBack={() => { setActiveInfoModal(null); navigate('/'); }} orderId={successOrderId} />}
+      {activeInfoModal === 'SUCCESS' && <OrderSuccessPage onBack={() => { setActiveInfoModal(null); navigate('/', { replace: true }); }} orderId={successOrderId} />}
 
       {path === '/about' && (
-        <InfoPage title="About SopiqStore" icon={SopiqLogo} onBack={() => navigate('/')}>
+        <InfoPage title="About SopiqStore" icon={SopiqLogo} onBack={() => navigate('/', { replace: true })}>
           <div className="max-w-4xl mx-auto space-y-16">
             <div className="text-center space-y-6">
                <SopiqLogo size="large" className="mx-auto" />
@@ -1570,14 +1570,14 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
                   <h4 className="text-2xl font-black text-[#0f3d3e] uppercase tracking-tight">Our Mission</h4>
                   <p className="text-gray-500 font-medium leading-relaxed italic">"To elevate the everyday wardrobe by merging artistic vision with high-quality craftsmanship, ensuring every piece we deliver is a testament to style and durability."</p>
                </div>
-               <button onClick={() => navigate('/')} className="bg-[#0f3d3e] text-[#c5a065] px-12 py-5 rounded-2xl font-black uppercase tracking-widest shadow-2xl hover:brightness-110 active:scale-95 transition-all">Start Exploring</button>
+               <button onClick={() => navigate('/', { replace: true })} className="bg-[#0f3d3e] text-[#c5a065] px-12 py-5 rounded-2xl font-black uppercase tracking-widest shadow-2xl hover:brightness-110 active:scale-95 transition-all">Start Exploring</button>
             </div>
           </div>
         </InfoPage>
       )}
 
       {path === '/shipping' && (
-        <InfoPage title="Shipping Policy" icon={Truck} onBack={() => navigate('/')}>
+        <InfoPage title="Shipping Policy" icon={Truck} onBack={() => navigate('/', { replace: true })}>
           <div className="space-y-12">
             <section className="bg-gray-50 p-10 rounded-[3rem] border border-gray-100">
                <h4 className="text-2xl font-black text-[#0f3d3e] uppercase tracking-tight mb-6 flex items-center gap-4"><Clock size={28} className="text-[#c5a065]"/> Processing Time</h4>
@@ -1603,7 +1603,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
       )}
 
       {path === '/returns' && (
-        <InfoPage title="Refund & Returns" icon={RotateCcw} onBack={() => navigate('/')}>
+        <InfoPage title="Refund & Returns" icon={RotateCcw} onBack={() => navigate('/', { replace: true })}>
           <div className="space-y-12">
              <div className="flex flex-col md:flex-row gap-10">
                 <div className="flex-1 bg-red-50/50 p-10 rounded-[3rem] border border-red-100">
@@ -1635,7 +1635,7 @@ const StoreFront: React.FC<StoreFrontProps> = ({ products, onAddToCart, cart, on
       )}
 
       {path === '/contact' && (
-        <InfoPage title="Contact Us" icon={Phone} onBack={() => navigate('/')}>
+        <InfoPage title="Contact Us" icon={Phone} onBack={() => navigate('/', { replace: true })}>
           <div className="max-w-3xl mx-auto space-y-12">
             <div className="text-center mb-16">
                <h2 className="text-4xl font-black text-[#0f3d3e] tracking-tighter uppercase mb-4">Let's <span className="text-[#c5a065] italic font-serif">Connect</span></h2>

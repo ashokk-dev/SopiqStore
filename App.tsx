@@ -960,7 +960,7 @@ Pincode: ${o.customer.pincode}`;
         onLogin={() => { 
           setIsVaultUnlocked(true); 
           setShowLoginModal(false); 
-          navigate('/admin');
+          navigate('/admin', { replace: true });
         }} 
       />
     </>
