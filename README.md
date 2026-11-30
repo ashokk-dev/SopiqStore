@@ -1,6 +1,6 @@
 # SopiqStore (PODFlow)
 
-**SopiqStore** is a full-stack Print-on-Demand (POD) e-commerce platform designed to automate operations with **Qikink**. It features a customer-facing storefront and a comprehensive merchant dashboard.
+**SopiqStore** is a full-stack Print-on-Demand (POD) e-commerce platform. It features a customer-facing storefront and a comprehensive merchant dashboard.
 
 ## 🚀 Features
 
@@ -13,7 +13,7 @@
 - **Analytics:** Visual charts for revenue and sales trends.
 - **Product Management:** Add/Edit products with variants (Size S-XXL).
 - **Gemini AI Integration:** Auto-generate product titles, descriptions, and SEO tags.
-- **Qikink Automation:** One-click sync to push orders to Qikink for fulfillment.
+
 
 ## 🛠️ Tech Stack
 
@@ -46,7 +46,6 @@
 Once the app is running, navigate to the **Admin Dashboard** (Login: `admin123`) and go to **Settings** to configure your API keys:
 
 - **Razorpay Key ID:** For payments.
-- **Qikink Client ID/Secret:** For order automation.
 - **Gemini API Key:** For AI content generation.
 
 *Note: Keys are stored securely in your browser's LocalStorage.*
